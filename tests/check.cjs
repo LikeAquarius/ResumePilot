@@ -1,0 +1,216 @@
+// 可选开发测试。只使用临时用户目录和环回地址，不读取日常浏览器资料。
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const http = require('node:http');
+const root = path.resolve(__dirname, '..');
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'rp-test-'));
+const profile = path.join(temp, 'profile');
+const testBuild = path.join(temp, 'extension');
+const fixture =
+  '<!doctype html><meta charset="utf-8"><title>网申测试</title>' +
+  '<label>真实姓名<input id="real"></label><label>联系电话<input id="phone"></label>' +
+  '<label>邮箱<input id="email" value="old@example.com"></label>' +
+  '<label>个人作品链接<input id="portfolio"></label><label>接受出差<input type="checkbox" id="travel"></label>' +
+  '<label>我同意协议<input type="checkbox" id="agree"></label>' +
+  '<label>姓名<input type="password"></label><label>验证码<input name="mobile"></label>' +
+  '<label>紧急联系人姓名<input name="name"></label><label>手机号码<input hidden></label>' +
+  '<label>编号<input id="other"></label><label>自我评价<textarea maxlength="4"></textarea></label>' +
+  '<fieldset><legend>项目经历</legend><label>项目名称<input id="project"></label></fieldset>' +
+  '<fieldset><legend>紧急联系人</legend><label>姓名<input id="contact"></label><label>手机<input type="tel" id="relative"></label></fieldset>' +
+  '<label>备用邮箱<input type="email" id="extra"></label><input autocomplete="one-time-code" name="phone">';
+const server = http.createServer((req, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/html;charset=utf-8' });
+  res.end(fixture);
+});
+let browser;
+async function start(dir) {
+  browser = await chromium.launchPersistentContext(profile, {
+    channel: 'chromium',
+    headless: true,
+    viewport: { width: 1200, height: 870 },
+    args: ['--disable-extensions-except=' + dir, '--load-extension=' + dir],
+  });
+  browser.setDefaultTimeout(5500);
+  const page = await browser.newPage();
+  await page.goto('chrome://extensions');
+  const item = page.locator('extensions-item').filter({ hasText: 'ResumePilot' }).first();
+  const base = 'chrome-extension://' + (await item.getAttribute('id')) + '/';
+  return { page, base };
+}
+async function run() {
+  const original = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+  assert.deepEqual(original.permissions, ['activeTab', 'scripting', 'storage']);
+  assert(!original.host_permissions);
+  let { page, base } = await start(root);
+  await page.goto(base + 'popup.html');
+  await page.click('#fill');
+  assert.match(await page.innerText('#notice'), /管理简历/);
+  await page.goto(base + 'demo.html');
+  await page.click('#fill');
+  assert.equal(await page.locator('input[type=tel]').inputValue(), '13800000000');
+  assert.equal(await page.locator('select').first().inputValue(), '深圳');
+  assert.equal(await page.locator('input[type=date]').inputValue(), '2001-04-18');
+  assert(await page.locator('input[value="2"]').isChecked());
+  assert.equal(await page.locator('input[type=email]').inputValue(), 'existing@example.com');
+  await page.locator('input[type=tel]').fill('手动输入');
+  await page.click('#undo');
+  assert.equal(await page.locator('input[type=tel]').inputValue(), '手动输入');
+  assert.equal(await page.locator('select').first().inputValue(), '');
+  assert.equal(await page.locator('input:checked').count(), 0);
+  console.log('通过：原始扩展加载、空资料、日期、下拉框、单选、撤销保留手动内容');
+  await page.goto(base + 'editor.html');
+  const field = (key, index = 0) => page.locator('[data-key="' + key + '"]').nth(index);
+  const nav = (title) => page.locator('#nav').getByText(title).first().click();
+  await field('name').fill('测试用户');
+  await field('phone').fill('13800000000');
+  await field('email').fill('new@example.com');
+  await field('intro').fill('长于四个字的内容');
+  await nav('项目经历');
+  await page.click('.empty button');
+  await field('name').fill('项目甲');
+  await page.click('#add');
+  await field('name', 1).fill('项目乙');
+  await page.locator('button[title=上移]').nth(1).click();
+  assert.equal(await field('name').inputValue(), '项目乙');
+  await page.click('#add');
+  await field('name', 2).fill('未启用项目');
+  await page.locator('.record input').nth(2).uncheck();
+  await nav('自定义字段');
+  for (const [i, [name, aliases, value]] of [
+    ['出差意愿', '接受出差', '是'],
+    ['作品集', '个人作品链接', 'https://example.com'],
+    ['我同意协议', '', '是'],
+    ['验证码', '', '不应填入'],
+  ].entries()) {
+    await page.click(i ? '#add' : '.empty button');
+    await field('name', i).fill(name);
+    await field('aliases', i).fill(aliases);
+    await field('value', i).fill(value);
+  }
+  await page.click('#save');
+  await page.getByText('已保存到本机').waitFor();
+  await page.locator('button[title=删除]').first().click();
+  await page.click('#accept');
+  await page.locator('.record').nth(3).waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.record').count(), 3);
+  await page.click('#reset');
+  await page.click('#accept');
+  await page.getByText('已恢复').waitFor();
+  assert.equal(await page.locator('.record').count(), 4);
+  await browser.close();
+  ({ page, base } = await start(root));
+  await page.goto(base + 'editor.html');
+  assert.equal(await field('phone').inputValue(), '13800000000');
+  const data = await page.evaluate(async () => (await chrome.storage.local.get('resume')).resume);
+  assert.equal(data.project[2].enabled, false);
+  console.log('通过：新建、排序、停用、删除、取消、重启后保留资料');
+  await browser.close();
+
+  // 无头浏览器无法点击工具栏。只给临时副本授予测试页面权限，发布版保持 activeTab。
+  fs.mkdirSync(testBuild);
+  for (const name of ['src', 'assets', 'editor.html', 'popup.html', 'demo.html']) {
+    fs.cpSync(path.join(root, name), path.join(testBuild, name), { recursive: true });
+  }
+  fs.writeFileSync(
+    path.join(testBuild, 'manifest.json'),
+    JSON.stringify({ ...original, host_permissions: ['http://127.0.0.1/*'] })
+  );
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  ({ page, base } = await start(testBuild));
+  await page.goto(base + 'editor.html');
+  await page.evaluate((resume) => chrome.storage.local.set({ resume }), data);
+  const target = await browser.newPage();
+  await target.goto('http://127.0.0.1:' + server.address().port + '/');
+  // 用扩展页扮演弹窗，保持表单所在标签为活动页。
+  async function popup() {
+    await target.bringToFront();
+    await page.goto(base + 'popup.html');
+    await page.locator('#count').filter({ hasText: '可填' }).waitFor();
+  }
+  await popup();
+  await page.click('#fill');
+  await page.locator('#report').waitFor();
+  const value = (s) => target.locator(s).inputValue();
+  assert.equal(await value('#real'), '测试用户');
+  assert.equal(await value('#phone'), '13800000000');
+  assert.equal(await value('#email'), 'old@example.com');
+  assert.equal(await value('#project'), '项目乙');
+  assert.equal(await value('#portfolio'), 'https://example.com');
+  assert(await target.isChecked('#travel'));
+  assert(!(await target.isChecked('#agree')));
+  for (const s of [
+    'input[type=password]',
+    'input[name=mobile]',
+    'input[name=name]',
+    'input[hidden]',
+    'textarea',
+    '#other',
+    '#contact',
+    '#relative',
+    '#extra',
+    'input[autocomplete=one-time-code]',
+  ])
+    assert.equal(await value(s), '');
+  await page.getByText('需处理').click();
+  assert.match(await page.innerText('#results'), /还有 1 段/);
+  await target.fill('#phone', '13900000000');
+  await page.goto(base + 'editor.html');
+  await popup();
+  await page.locator('#undo:enabled').waitFor();
+  await page.click('#undo');
+  await page.locator('#notice').filter({ hasText: '已撤销' }).waitFor();
+  assert.equal(await value('#phone'), '13900000000');
+  assert.equal(await value('#real'), '');
+  console.log('通过：注入测试页、自定义别名、复选框、敏感字段、超长保护、分组提示、重开弹窗后撤销');
+  await page.click('#fill');
+  await page.getByText('已保留').click();
+  const phoneRow = page.locator('.row').filter({ hasText: '联系电话' });
+  await phoneRow.getByText('替换').click();
+  await page.getByText('预览').click();
+  await page.locator('dialog[open]').waitFor();
+  assert.match(await page.innerText('#detail'), /13900000000.*\n.*13800000000/);
+  await page.click('#accept');
+  await target.waitForFunction(() => document.querySelector('#phone').value === '13800000000');
+  await page.click('#undo');
+  await target.waitForFunction(() => document.querySelector('#phone').value === '13900000000');
+  await target.evaluate(() => {
+    const f = document.querySelector('fieldset').cloneNode(true);
+    f.querySelector('input').id = 'second';
+    f.querySelector('input').value = '';
+    document.body.append(f);
+  });
+  await page.click('#fill');
+  await target.waitForFunction(() => document.querySelector('#second').value === '项目甲');
+  assert.equal(await value('#project'), '项目乙');
+  console.log('通过：替换预览、确认替换、恢复原值、新增分组后再次填充');
+  await page.goto(base + 'editor.html');
+  await field('phone').fill('13700000000');
+  await nav('自定义字段');
+  await page.locator('button[title=删除]').nth(1).click();
+  await page.click('#accept');
+  await page.locator('.record').nth(3).waitFor({ state: 'detached' });
+  await page.click('#save');
+  await page.getByText('已保存到本机').waitFor();
+  assert.equal(await value('#phone'), '13900000000');
+  await target.reload();
+  await popup();
+  await page.click('#fill');
+  await target.waitForFunction(() => document.querySelector('#phone').value === '13700000000');
+  assert.equal(await value('#portfolio'), '');
+  console.log('通过：更新手机号、删除自定义资料后立即生效，保留已打开的申请表');
+}
+run()
+  .catch((e) => {
+    console.error(e);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    if (browser) await browser.close();
+    server.close();
+    if (path.dirname(temp) === path.resolve(os.tmpdir()) && path.basename(temp).startsWith('rp-test-')) {
+      fs.rmSync(temp, { recursive: true, force: true, maxRetries: 4, retryDelay: 200 });
+    }
+  });
