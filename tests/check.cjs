@@ -5,11 +5,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
-const variant = process.argv[2] || 'ResumePilot_test';
-if (!['ResumePilot_test', '正式版', 'legacy'].includes(variant)) throw Error('请指定 ResumePilot_test、正式版或 legacy');
-const root = path.resolve(__dirname, '..', variant === 'legacy' ? '.' : variant);
+const root = process.argv[2] ? path.resolve(process.argv[2]) : path.resolve(__dirname, '..');
 const original = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
-assert.equal(original.name, variant === 'ResumePilot_test' ? variant : '正式版');
+const variant = original.action.default_popup.startsWith('正式版/') ? 'legacy' : original.name;
+assert(['ResumePilot · 简历领航员', '正式版', 'ResumePilot_test'].includes(original.name));
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'rp-test-'));
 const profile = path.join(temp, 'profile');
 const testBuild = path.join(temp, 'extension');
@@ -41,7 +40,10 @@ async function start(dir) {
   const page = await browser.newPage();
   await page.goto('chrome://extensions');
   const item = page.locator('extensions-item').filter({ hasText: original.name }).first();
-  const base = 'chrome-extension://' + (await item.getAttribute('id')) + '/' + path.posix.dirname(original.action.default_popup) + '/';
+  const base = new URL(
+    '.',
+    'chrome-extension://' + (await item.getAttribute('id')) + '/' + original.action.default_popup
+  ).href;
   return { page, base };
 }
 async function run() {
@@ -50,6 +52,8 @@ async function run() {
   assert(!original.host_permissions);
   let { page, base } = await start(root);
   await page.goto(base + 'popup.html');
+  await page.locator('#count').filter({ hasText: '尚未' }).waitFor();
+  if (variant === 'ResumePilot_test') assert.equal(await page.innerText('#badge'), '测试版');
   await page.click('#fill');
   assert.match(await page.innerText('#notice'), /管理简历/);
   await page.goto(base + 'demo.html');
@@ -115,8 +119,11 @@ async function run() {
 
   // 无头浏览器无法点击工具栏。只给临时副本授予测试页面权限，发布版保持 activeTab。
   fs.mkdirSync(testBuild);
-  for (const name of (variant === 'legacy' ? ['正式版'] : ['src', 'assets', 'editor.html', 'popup.html', 'demo.html'])) {
-    fs.cpSync(path.join(root, name), path.join(testBuild, name), { recursive: true });
+  const prefix = variant === 'legacy' ? '正式版' : '';
+  const files = ['src', 'assets', 'editor.html', 'popup.html', 'demo.html'];
+  if (variant === 'ResumePilot_test') files.push('tools/test-icons');
+  for (const name of files) {
+    fs.cpSync(path.join(root, prefix, name), path.join(testBuild, prefix, name), { recursive: true });
   }
   fs.writeFileSync(
     path.join(testBuild, 'manifest.json'),

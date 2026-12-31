@@ -9,14 +9,14 @@
     "storage"
   ],
   "icons": {
-    "16": "正式版/assets/16.png",
-    "32": "正式版/assets/32.png",
-    "48": "正式版/assets/48.png",
-    "128": "正式版/assets/128.png"
+    "16": "assets/16.png",
+    "32": "assets/32.png",
+    "48": "assets/48.png",
+    "128": "assets/128.png"
   },
   "action": {
     "default_title": "ResumePilot · 正式版",
-    "default_popup": "正式版/popup.html"
+    "default_popup": "popup.html"
   },
-  "options_page": "正式版/editor.html"
+  "options_page": "editor.html"
 }

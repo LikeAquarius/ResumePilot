@@ -1,1 +1,89 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=正式版/demo.html"><title>ResumePilot · 正式版</title></head><body><a href="正式版/demo.html">打开正式版</a></body></html>
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="stylesheet" href="src/common.css" />
+    <link rel="stylesheet" href="src/popup.css" />
+    <link rel="icon" href="assets/logo.svg" />
+    <script type="module" src="src/popup.js"></script>
+    <title>试填示例 · 正式版</title>
+    <script src="src/engine.js"></script>
+  </head>
+  <body class="demo">
+    <main>
+      <div class="eyebrow">RESUMEPILOT &nbsp; / &nbsp; 本地演示</div>
+      <h1>试填一份网申表单</h1>
+      <p>点击「自动填充」体验效果。这里仅使用虚构资料，刷新即可重置。</p>
+      <fieldset>
+        <legend>基本信息</legend>
+        <label>姓名<input type="text" autocomplete="off" /></label>
+        <label>联系电话<input type="tel" autocomplete="off" /></label>
+        <label>邮箱<input type="email" autocomplete="off" value="existing@example.com" /></label>
+        <label>出生日期<input type="date" /></label>
+        <label
+          >现居城市<select>
+            <option value="">请选择</option>
+            <option>深圳</option>
+            <option>北京</option>
+          </select></label
+        >
+        <div role="radiogroup" aria-label="性别">
+          性别
+          <div class="options">
+            <label><input type="radio" name="gender" value="1" />男</label
+            ><label><input type="radio" name="gender" value="2" />女</label>
+          </div>
+        </div>
+        <label>个人作品链接<input type="url" /></label>
+        <label>编号<input type="text" /></label>
+        <label class="wide">自我评价<textarea maxlength="10" placeholder="限 10 字"></textarea></label>
+      </fieldset>
+      <fieldset>
+        <legend>项目经历</legend>
+        <label>项目名称<input /></label><label>项目角色<input /></label>
+        <label class="wide">项目描述<textarea></textarea></label>
+      </fieldset>
+      <label><input type="checkbox" /> 我已阅读并同意隐私协议</label>
+    </main>
+    <section>
+      <div class="pilot">
+        <div class="top">
+          <div class="brand"><img src="assets/logo.svg" alt="" />ResumePilot</div>
+          <a href="editor.html" target="_blank" rel="noopener" id="manage"
+            >管理简历 <span data-icon="open"></span
+          ></a>
+        </div>
+        <div class="identity">
+          <span id="avatar"></span>
+          <div>
+            <strong id="person"></strong>
+            <p id="count"></p>
+          </div>
+          <span class="badge" id="badge">正式版</span>
+        </div>
+        <div class="actions">
+          <button id="fill" class="primary"><span data-icon="fill"></span>自动填充</button
+          ><button id="undo" disabled><span data-icon="undo"></span>撤销</button>
+        </div>
+        <p class="message" id="notice" role="status"></p>
+        <div id="report" hidden>
+          <div id="tabs"></div>
+          <div id="results"></div>
+        </div>
+        <div class="foot">
+          <span>保留已有内容，不自动提交</span
+          ><a href="demo.html" target="_blank" rel="noopener" id="demo">试填示例 ↗</a>
+        </div>
+      </div>
+      <dialog id="confirm">
+        <h2 id="question"></h2>
+        <p id="detail"></p>
+        <form method="dialog" class="actions">
+          <button value="cancel" autofocus>取消</button
+          ><button id="accept" value="yes" class="primary">确认填入</button>
+        </form>
+      </dialog>
+    </section>
+  </body>
+</html>

@@ -1,3 +1,22 @@
+// 两个分支使用同一套界面代码，测试标识由插件清单决定。
+if (
+  globalThis.chrome?.runtime?.getManifest?.().name === 'ResumePilot_test' ||
+  document.body.dataset.channel === 'test'
+) {
+  document.title = document.title.replace('正式版', 'ResumePilot_test');
+  document.body.classList.add('test-channel');
+  const brand = document.querySelector('.brand');
+  if (brand) {
+    brand.lastChild.textContent = 'ResumePilot_test';
+    if (location.protocol === 'chrome-extension:') {
+      brand.querySelector('img').src = 'tools/test-icons/logo.svg';
+      document.querySelector('link[rel="icon"]').href = 'tools/test-icons/logo.svg';
+    }
+  }
+  for (const node of document.querySelectorAll('.caption, #badge')) {
+    node.textContent = node.textContent.replace('正式版', '测试版');
+  }
+}
 const paths = {
   base: 'M20 21v-2a5 5 0 0 0-5-5H9a5 5 0 0 0-5 5v2 M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
   education: 'm2 9 10-5 10 5-10 5z M6 11v6q6 5 12 0v-6 M22 9v7',

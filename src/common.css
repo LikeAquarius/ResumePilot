@@ -11,6 +11,17 @@
   --muted: #647773;
   --soft: #e5f5ed;
 }
+body.test-channel {
+  --green: #a5400d;
+  --soft: #fff1df;
+}
+.test-channel aside .brand {
+  font-size: 17px;
+}
+.test-channel .pilot .identity {
+  background: linear-gradient(108deg, #ffebd4, #fff8f0);
+  border-color: #f2d8c0;
+}
 body,
 p,
 h1,
