@@ -1,22 +1,23 @@
 {
   "manifest_version": 3,
-  "name": "正式版",
+  "name": "ResumePilot_test",
   "version": "1.0.0",
-  "description": "ResumePilot 正式版。管理本地简历，按需填充网申表单，保留已有内容，支持替换与撤销。",
+  "description": "ResumePilot 测试版。使用独立的测试资料，建议只录入虚构信息。",
   "permissions": [
     "activeTab",
     "scripting",
     "storage"
   ],
   "icons": {
-    "16": "assets/16.png",
-    "32": "assets/32.png",
-    "48": "assets/48.png",
-    "128": "assets/128.png"
+    "16": "tools/test-icons/16.png",
+    "32": "tools/test-icons/32.png",
+    "48": "tools/test-icons/48.png",
+    "128": "tools/test-icons/128.png"
   },
   "action": {
-    "default_title": "ResumePilot · 正式版",
+    "default_title": "ResumePilot_test · 测试版",
     "default_popup": "popup.html"
   },
-  "options_page": "editor.html"
+  "options_page": "editor.html",
+  "version_name": "1.0.0-dev"
 }
