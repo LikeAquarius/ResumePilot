@@ -259,6 +259,19 @@ async function run() {
       ].join('')
     );
     await popup();
+    if (await page.locator('#diagnose').count()) {
+      await page.click('#diagnose');
+      await page.locator('#diagPanel').waitFor();
+      assert.match(await page.innerText('#diagList'), /证件类型.*原生下拉/);
+      const download = page.waitForEvent('download');
+      await page.click('#downloadDiag');
+      const report = JSON.parse(fs.readFileSync(await (await download).path(), 'utf8'));
+      assert.equal(report.fields.length, 2);
+      assert.doesNotMatch(JSON.stringify(report), /TEST-000X|示例国|kept|127\.0\.0\.1|ambiguous/);
+      assert.equal(await value('#country'), '');
+      assert.equal(await value('#kind'), '');
+      console.log('通过：网页诊断仅读取控件状态，脱敏报告可下载');
+    }
     await page.click('#fill');
     await target.waitForFunction(() => document.querySelector('#country').value === '示例国');
     assert(await target.isChecked('#female'));

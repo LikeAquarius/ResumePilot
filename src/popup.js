@@ -46,7 +46,7 @@ function message(text = '', error = false) {
 async function run(action, arg) {
   if (demo) return globalThis.resumePilot(action, arg);
   const target = { tabId };
-  if (action === 'scan') {
+  if (action === 'scan' || action === 'diagnose') {
     // 兼容此前从仓库根目录加载的扩展，以及独立安装的正式版。
     const files = ['controls', 'engine'].map((name) =>
       decodeURIComponent(new URL('src/' + name + '.js', location.href).pathname.slice(1))
@@ -164,7 +164,42 @@ function show(report) {
   const index = ['filled', 'kept', 'skip'].findIndex((k) => rows.some((row) => row.state === k));
   if (index !== -1) $('tabs').children[index].click();
 }
+function hideReport() {
+  if (demo) return;
+  $('diagPanel').hidden = true;
+  $('diagnose').setAttribute('aria-expanded', 'false');
+  $('diagnose').textContent = '网页诊断';
+  $('downloadDiag').onclick = null;
+}
+if (!demo)
+  $('diagnose').onclick = safe(async () => {
+    if (!$('diagPanel').hidden) return hideReport();
+    const report = await run('diagnose', compile(blank()));
+    $('diagTitle').textContent = report.site + ' · 检测到 ' + report.fields.length + ' 个选择或只读控件';
+    $('diagList').replaceChildren(
+      ...report.fields.map((f) =>
+        el(
+          'div',
+          '',
+          [f.field, f.level, f.type, f.state, f.private ? '需勾选隐私' : ''].filter(Boolean).join(' · ')
+        )
+      )
+    );
+    $('downloadDiag').onclick = () => {
+      const link = document.createElement('a');
+      link.download = 'ResumePilot-diagnostic.json';
+      link.href = URL.createObjectURL(
+        new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' })
+      );
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    };
+    $('diagPanel').hidden = false;
+    $('diagnose').setAttribute('aria-expanded', 'true');
+    $('diagnose').textContent = '收起诊断';
+  });
 $('fill').onclick = safe(async () => {
+  hideReport();
   $('fill').disabled = true;
   try {
     const once = !demo && $('includePrivate').checked;
@@ -177,7 +212,10 @@ $('fill').onclick = safe(async () => {
     $('fill').disabled = false;
   }
 });
-$('undo').onclick = safe(async () => show(await run('undo')));
+$('undo').onclick = safe(async () => {
+  hideReport();
+  show(await run('undo'));
+});
 await refresh();
 if (!items.length && !hasPrivate) message('从「管理简历」开始，或先用虚构资料试填。');
 if (!demo) {

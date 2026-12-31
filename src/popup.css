@@ -1,3 +1,26 @@
+#diagnose {
+  padding: 0;
+  min-height: 24px;
+  border: none;
+  color: var(--green);
+  font-size: inherit;
+}
+#diagPanel {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid #daeee4;
+  border-radius: 10px;
+}
+#diagList {
+  max-height: 136px;
+  overflow: auto;
+  margin: 6px 0;
+  line-height: 1.85;
+}
+#diagPanel p {
+  font-size: 12px;
+  margin-bottom: 8px;
+}
 .popup {
   width: 380px;
   background: white;
