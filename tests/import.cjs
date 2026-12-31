@@ -96,6 +96,16 @@ async function run() {
     const conflict = page.locator('.candidate').filter({ hasText: '有冲突' }).first();
     assert(!(await conflict.locator('input[type=checkbox]').isChecked()));
     const unknown = page.locator('.candidate').filter({ hasText: '未归类' }).first();
+    const hasBulk = await page.locator('#selectAll').count();
+    if (hasBulk) {
+      await page.click('#selectAll');
+      assert(await conflict.locator('input[type=checkbox]').isChecked());
+      assert(!(await unknown.locator('input[type=checkbox]').isChecked()));
+      await page.click('#applyImport');
+      await page.locator('#confirm[open]').waitFor();
+      await page.click('#confirm button[value=cancel]');
+      await conflict.locator('input[type=checkbox]').uncheck();
+    }
     await unknown.locator('select').selectOption('custom');
     const custom = page.locator('.candidate').filter({ hasText: '英语六级：501' }).first();
     await custom.locator('input[type=checkbox]').check();
@@ -208,6 +218,7 @@ async function run() {
             table([
               ['表单字段', '填写内容', '说明'],
               ['移动电话', '13800000000', '旧值 13900000000'],
+              ...(hasBulk ? [['证件类型', '示例旧证件']] : []),
               ['证件号码', 'TEST-000X'],
               ['照片', '<a:blip xmlns:a="urn:drawing" xmlns:r="urn:rels" r:embed="photo"/>'],
               ['身高 / 体重', '160cm / 60kg'],
@@ -241,12 +252,32 @@ async function run() {
       assert(!(await page.inputValue('#rawText')).includes('13900000000'));
       assert.match(await page.innerText('#importNotice'), /项目数量/);
       const privacy = page.locator('.candidate').filter({ hasText: '隐私' });
-      assert.equal(await privacy.count(), 3);
+      assert.equal(await privacy.count(), hasBulk ? 4 : 3);
       assert(!(await page.isChecked('#importPhoto')));
-      await page.check('#importPhoto');
-      for (const box of await privacy.locator('input[type=checkbox]').all()) {
-        assert(!(await box.isChecked()));
-        await box.check();
+      if (hasBulk) {
+        const types = page.locator('#mapRows select[aria-label="证件类型"]');
+        assert.equal(await types.inputValue(), '示例旧证件');
+        await types.selectOption('护照');
+        assert(await page.locator('#selectAll').evaluate((box) => box.indeterminate));
+        await page.click('#selectAll');
+        assert(await page.isChecked('#importPhoto'));
+        assert.equal(await page.locator('#mapRows input[type=checkbox]:enabled:not(:checked)').count(), 0);
+        await page.click('#focusReview');
+        await page.click('#selectAll');
+        assert(!(await page.isChecked('#importPhoto')));
+        assert.equal(await privacy.locator('input:checked').count(), 0);
+        assert((await page.locator('.candidate[data-kind=ready] input:checked').count()) > 0);
+        await page.click('#focusReview');
+        await page.click('#selectAll');
+        await page.click('#selectAll');
+        assert(await page.isDisabled('#applyImport'));
+        await page.click('#selectAll');
+      } else {
+        await page.check('#importPhoto');
+        for (const box of await privacy.locator('input[type=checkbox]').all()) {
+          assert(!(await box.isChecked()));
+          await box.check();
+        }
       }
       await page.click('#applyImport');
       await save();
@@ -265,6 +296,16 @@ async function run() {
         })
       );
       assert.equal(r.base.idNumber, 'TEST-000X');
+      if (hasBulk) {
+        assert.equal(r.base.idType, '护照');
+        await field('idType').selectOption('身份证');
+        await save();
+        assert.equal((await get()).base.idType, '身份证');
+        await field('idType').selectOption('');
+        await save();
+        assert.equal((await get()).base.idType, '');
+        console.log('通过：全选、取消全选、筛选范围、冲突保护、证件类型导入与编辑');
+      }
       assert.equal(r.base.phone, '13800000000');
       assert.equal(r.base.height, '160');
       assert(r.base.workYearsPending);

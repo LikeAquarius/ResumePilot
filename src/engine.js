@@ -130,7 +130,7 @@
       !/^(password|file|hidden|submit|reset|button|image|range|color)$/i.test(kind(r.e))
     );
   }
-  function plan(r, value) {
+  function plan(r, value, key) {
     const e = r.e;
     if (!value || !allowed(r) || !selectable(e)) return { error: '控件不可写或受保护' };
     if (r.radio || e.tagName === 'SELECT') {
@@ -138,7 +138,12 @@
       const options = items.filter(
         (o) => !o.matches(':disabled') && (r.radio ? selectable(o) : o.value !== '')
       );
-      const matched = options.filter((o) => norm(r.radio ? optionName(o) : o.text) === norm(value));
+      const caption = (o) => norm(r.radio ? optionName(o) : o.text);
+      let matched = options.filter((o) => caption(o) === norm(value));
+      if (!matched.length && key === 'idType') {
+        const aliases = ['身份证', '居民身份证', '中华人民共和国居民身份证'];
+        if (aliases.includes(norm(value))) matched = options.filter((o) => aliases.includes(caption(o)));
+      }
       const found = matched.length ? matched : options.filter((o) => norm(o.value) === norm(value));
       return found.length === 1
         ? { next: r.radio ? found[0] : found[0].index }
@@ -355,7 +360,7 @@
         row.reason = '复选框需手动确认';
         continue;
       }
-      const { next, error } = plan(r, item.value);
+      const { next, error } = plan(r, item.value, item.key);
       if (error) {
         row.reason = error;
         continue;

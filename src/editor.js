@@ -1,5 +1,5 @@
 import { keys, schema, read, blank, privateKeys, conflictingPeriod } from './data.js';
-import { $, el, icon, ask } from './ui.js';
+import { $, el, icon, ask, documentTypeSelect } from './ui.js';
 import { setupImport } from './import-ui.js';
 
 let saved = await read(),
@@ -93,11 +93,14 @@ function inputs(row, fields) {
   const grid = el('div', 'fields');
   for (const [key, title, type] of fields) {
     const wrap = el('label', type === 'area' ? 'wide' : '', title);
-    const field = el(key === 'gender' ? 'select' : type === 'area' ? 'textarea' : 'input');
+    const field =
+      key === 'idType'
+        ? documentTypeSelect(row[key])
+        : el(key === 'gender' ? 'select' : type === 'area' ? 'textarea' : 'input');
     if (key === 'gender') {
       field.append(new Option('请选择', ''));
       for (const value of new Set(['男', '女', row[key]])) if (value) field.append(new Option(value, value));
-    } else if (type !== 'area') field.type = type;
+    } else if (field.tagName === 'INPUT') field.type = type;
     if (key === 'idNumber') field.className = 'conceal';
     field.value = row[key] || '';
     field.placeholder =

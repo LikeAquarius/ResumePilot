@@ -47,6 +47,25 @@ export function el(tag, cls = '', text = '') {
   node.textContent = text;
   return node;
 }
+export function documentTypeSelect(current) {
+  const field = el('select');
+  const choices = new Set([
+    '身份证',
+    '护照',
+    '港澳居民来往内地通行证',
+    '台湾居民来往大陆通行证',
+    '港澳居民居住证',
+    '台湾居民居住证',
+    '外国人永久居留身份证',
+    '军官证',
+    '其他',
+    current,
+  ]);
+  field.append(new Option('请选择证件类型', ''));
+  for (const value of choices) if (value) field.append(new Option(value, value));
+  field.value = current || '';
+  return field;
+}
 export function icon(key) {
   const ns = 'http://www.w3.org/2000/svg';
   const node = document.createElementNS(ns, 'svg');

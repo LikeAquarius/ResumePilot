@@ -229,11 +229,15 @@ async function run() {
     console.log('通过：未知必填问题不会因控件名误填，单次答案不写回资料');
   }
   if (fs.existsSync(path.join(root, prefix, 'src/master.js'))) {
+    const documentMenu = fs
+      .readFileSync(path.join(root, prefix, 'editor.html'), 'utf8')
+      .includes('id="selectAll"');
     await page.evaluate(async () => {
       const { resume } = await chrome.storage.local.get('resume');
       Object.assign(resume.base, {
         gender: '女',
         nationality: '示例国',
+        idType: '身份证',
         idNumber: 'TEST-000X',
         hukou: '示例地',
         workYears: '9',
@@ -245,6 +249,8 @@ async function run() {
     await target.setContent(
       [
         '<h2>基本信息</h2><label>国籍<input id="country"></label><label>户籍<input id="home"></label>',
+        '<label>证件类型<select id="kind"><option value="">请选择</option><option value="01">居民身份证</option><option value="02">护照</option></select></label>',
+        '<label>证件类型<select id="ambiguous"><option value="">请选择</option><option value="01">居民身份证</option><option value="02">中华人民共和国居民身份证</option></select></label>',
         '<label>身份证号码<input id="doc"></label><label>证件号码<input id="existing" value="kept"></label>',
         '<label>工作年限<input id="years"></label><label>毕业时间<input type="date" id="grad"></label>',
         '<label>身份证后六位<input name="idNumber" id="partial"></label><label>验证码<input name="idNumber" id="code"></label>',
@@ -256,6 +262,7 @@ async function run() {
     await page.click('#fill');
     await target.waitForFunction(() => document.querySelector('#country').value === '示例国');
     assert(await target.isChecked('#female'));
+    assert.equal(await value('#kind'), '');
     for (const key of ['doc', 'home', 'grad', 'years']) assert.equal(await value('#' + key), '');
     await page.evaluate(async () => {
       const { resume } = await chrome.storage.local.get('resume');
@@ -266,12 +273,15 @@ async function run() {
     await page.click('#fill');
     await target.waitForFunction(() => document.querySelector('#doc').value === 'TEST-000X');
     assert.equal(await value('#home'), '示例地');
+    if (documentMenu) assert.equal(await value('#kind'), '01');
+    assert.equal(await value('#ambiguous'), '');
     assert.equal(await value('#grad'), '2032-02-29');
     assert.equal(await value('#existing'), 'kept');
     for (const key of ['years', 'partial', 'emergency', 'code']) assert.equal(await value('#' + key), '');
     assert(!(await page.isChecked('#includePrivate')));
     await page.click('#undo');
     await target.waitForFunction(() => !document.querySelector('#doc').value);
+    assert.equal(await value('#kind'), '');
     await page.click('#fill');
     await target.waitForFunction(() => document.querySelector('#grad').value === '2032-02-29');
     assert.equal(await value('#doc'), '');

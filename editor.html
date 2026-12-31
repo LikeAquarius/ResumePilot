@@ -91,10 +91,16 @@
         </section>
         <section class="mapping-pane">
           <div class="map-head">
-            <h3 id="summary"></h3>
+            <label class="select-all">
+              <input type="checkbox" id="selectAll" aria-describedby="selectionHint" />
+              <span id="selectionLabel">全选</span>
+            </label>
+            <h3 id="summary" aria-live="polite"></h3>
             <button id="focusReview">只看待确认</button>
           </div>
-          <div class="source-note">仅导入勾选项。冲突和推测值默认不勾选；自定义字段默认停用。</div>
+          <div class="source-note" id="selectionHint">
+            全选包含当前列表中可勾选的隐私项和照片。替换已有内容仍需确认。
+          </div>
           <div id="mapRows"></div>
         </section>
       </div>

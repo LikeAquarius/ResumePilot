@@ -1,5 +1,5 @@
 import { schema, keys, privateKeys } from './data.js';
-import { $, el, ask } from './ui.js';
+import { $, el, ask, documentTypeSelect } from './ui.js';
 import { parseResume, assignTargets } from './resume-parser.js';
 import { extract } from './documents.js';
 
@@ -203,7 +203,6 @@ export function setupImport(getData, apply) {
     const box = el('input'),
       select = el('select'),
       flag = el('span'),
-      field = el('textarea'),
       note = el('div', 'existing');
     const custom = el('input');
     custom.placeholder = '为这段内容起个名称，如 英语成绩';
@@ -212,9 +211,20 @@ export function setupImport(getData, apply) {
     select.setAttribute('aria-label', '字段归属');
     targets(select);
     select.value = row.target || '';
-    field.rows = row.value.length > 36 || row.value.includes('\n') ? 3 : 1;
-    field.value = row.value;
-    field.setAttribute('aria-label', '导入值');
+    function valueField(value) {
+      const input = select.value === 'base.0.idType' ? documentTypeSelect(value) : el('textarea');
+      if (input.tagName === 'TEXTAREA') {
+        input.rows = value.length > 36 || value.includes('\n') ? 3 : 1;
+        input.value = value;
+      }
+      input.setAttribute('aria-label', input.tagName === 'SELECT' ? '证件类型' : '导入值');
+      input.oninput = () => {
+        inspect(false);
+        update();
+      };
+      return input;
+    }
+    let field = valueField(row.value);
     box.type = 'checkbox';
     box.setAttribute('aria-label', '导入此项');
     const control = { card, box, select, field, custom, flag, note, row };
@@ -251,14 +261,15 @@ export function setupImport(getData, apply) {
     }
     inspect(true);
     select.onchange = () => {
+      if ((select.value === 'base.0.idType') !== (field.tagName === 'SELECT')) {
+        const replacement = valueField(field.value);
+        field.replaceWith(replacement);
+        control.field = field = replacement;
+      }
       inspect(true);
       update();
     };
     box.onchange = update;
-    field.oninput = () => {
-      inspect(false);
-      update();
-    };
     top.append(box, select, flag);
     card.append(top, custom, field, note);
     if (row.source && row.source !== row.value) {
@@ -269,6 +280,16 @@ export function setupImport(getData, apply) {
     list.append(card);
     return control;
   }
+  function selectableBoxes() {
+    const boxes = controls.filter((c) => !c.card.hidden && !c.box.disabled).map((c) => c.box);
+    if (photoChoice) boxes.push(photoChoice.box);
+    return boxes;
+  }
+  const selectAll = $('selectAll');
+  selectAll.onchange = () => {
+    for (const box of selectableBoxes()) box.checked = selectAll.checked;
+    update();
+  };
   function update() {
     const count = controls.filter((c) => c.box.checked).length + Number(!!photoChoice?.box.checked);
     const pending =
@@ -279,6 +300,12 @@ export function setupImport(getData, apply) {
     $('applyImport').textContent = '加入草稿 (' + count + ')';
     $('focusReview').textContent = filtered ? '显示全部' : '只看待确认';
     for (const c of controls) c.card.hidden = filtered && c.card.dataset.kind !== 'review';
+    const boxes = selectableBoxes();
+    const checked = boxes.filter((box) => box.checked).length;
+    selectAll.disabled = !boxes.length;
+    selectAll.checked = !!boxes.length && checked === boxes.length;
+    selectAll.indeterminate = checked > 0 && checked < boxes.length;
+    $('selectionLabel').textContent = selectAll.checked ? '取消全选' : filtered ? '全选当前' : '全选';
   }
   $('focusReview').onclick = () => {
     filtered = !filtered;

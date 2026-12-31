@@ -132,6 +132,33 @@
   padding: 4px;
   min-height: 0;
 }
+.map-head {
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.select-all:has(:disabled) {
+  color: var(--muted);
+  cursor: default;
+}
+#selectAll {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+#importReview #summary {
+  margin-right: auto;
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 500;
+}
 #focusReview {
   font-size: 12px;
   padding: 5px 8px;
