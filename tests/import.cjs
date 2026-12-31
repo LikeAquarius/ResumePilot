@@ -62,7 +62,9 @@ async function run() {
       });
   };
   const choose = async (name, buffer) => {
+    await page.locator('#nav button').first().waitFor();
     await page.click('#openImport');
+    await page.locator('#importer[open]').waitFor();
     await page.setInputFiles('#resumeFile', {
       name,
       mimeType: 'application/octet-stream',
@@ -180,6 +182,111 @@ async function run() {
     assert.equal((await get()).base.name, '新名字');
     assert.deepEqual(errors, []);
     console.log('通过：空白 PDF、损坏 DOCX 不影响已保存资料，未观测到远程请求');
+    if (fs.existsSync(path.join(root, 'src/master.js'))) {
+      await page.click('#importClose');
+      await page.evaluate(() => chrome.storage.local.clear());
+      page.once('dialog', (dialog) => dialog.accept());
+      await page.reload();
+      await page.locator('#quickInfo').waitFor({ state: 'hidden' });
+      const para = (t) => '<w:p><w:r><w:t>' + t + '</w:t></w:r></w:p>';
+      const table = (rows) =>
+        '<w:tbl>' +
+        rows
+          .map(
+            (cells) => '<w:tr>' + cells.map((cell) => '<w:tc>' + para(cell) + '</w:tc>').join('') + '</w:tr>'
+          )
+          .join('') +
+        '</w:tbl>';
+      const photo = await page.evaluate(() => document.createElement('canvas').toDataURL('image/png'));
+      const master = zipSync({
+        'word/media/photo.png': Buffer.from(photo.split(',')[1], 'base64'),
+        'word/_rels/document.xml.rels': strToU8(
+          '<Relationships><Relationship Id="photo" Target="media/photo.png"/></Relationships>'
+        ),
+        'word/document.xml': strToU8(
+          '<w:document xmlns:w="urn:word"><w:body>' +
+            table([
+              ['表单字段', '填写内容', '说明'],
+              ['移动电话', '13800000000', '旧值 13900000000'],
+              ['证件号码', 'TEST-000X'],
+              ['照片', '<a:blip xmlns:a="urn:drawing" xmlns:r="urn:rels" r:embed="photo"/>'],
+              ['身高 / 体重', '160cm / 60kg'],
+              ['工作年限', '9年'],
+              ['毕业院校', '测试大学'],
+            ]) +
+            table([
+              ['项目', '内容'],
+              ['学校与学院', '测试大学　示例学院'],
+              ['起止时间', '2028.09—2032.06'],
+              ['平均绩点', '无'],
+            ]) +
+            [
+              '一、项目经历',
+              '共两个项目',
+              '项目一　虚构项目　成员　2029.01—2029.02',
+              '模拟项目说明',
+              '二、自我评价',
+              '方向甲：甲简介',
+              '方向乙：乙简介',
+              '三、待确认的信息',
+              '核实工作年限，备注号码 13900000000',
+            ]
+              .map(para)
+              .join('') +
+            '</w:body></w:document>'
+        ),
+      });
+      await choose('sample.docx', master);
+      await waitReview();
+      assert(!(await page.inputValue('#rawText')).includes('13900000000'));
+      assert.match(await page.innerText('#importNotice'), /项目数量/);
+      const privacy = page.locator('.candidate').filter({ hasText: '隐私' });
+      assert.equal(await privacy.count(), 3);
+      assert(!(await page.isChecked('#importPhoto')));
+      await page.check('#importPhoto');
+      for (const box of await privacy.locator('input[type=checkbox]').all()) {
+        assert(!(await box.isChecked()));
+        await box.check();
+      }
+      await page.click('#applyImport');
+      await save();
+      const r = await get();
+      assert.equal(r.photo, photo);
+      assert(
+        await page.evaluate(async () => {
+          const { compile, read } = await import('./src/data.js');
+          const data = await read();
+          const ordinary = JSON.stringify(compile(data));
+          return (
+            !ordinary.includes(data.base.idNumber) &&
+            !ordinary.includes(data.photo) &&
+            !JSON.stringify(compile(data, true)).includes(data.photo)
+          );
+        })
+      );
+      assert.equal(r.base.idNumber, 'TEST-000X');
+      assert.equal(r.base.phone, '13800000000');
+      assert.equal(r.base.height, '160');
+      assert(r.base.workYearsPending);
+      assert.equal(r.education.length, 1);
+      assert.equal(r.education[0].end, '2032-06');
+      assert(!r.education[0].gpa);
+      assert.equal(r.project.length, 1);
+      assert.equal(r.variants.length, 2);
+      assert(!r.base.intro);
+      await page.locator('#nav').getByText('自评版本').click();
+      await page.getByText('设为自我评价').last().click();
+      assert.equal(await field('intro').inputValue(), '乙简介');
+      await save();
+      await page.click('#openImport');
+      await page.uncheck('#showReview');
+      await page.fill('#pasteText', '证件类型：身份证\n户籍：示例城市');
+      await page.click('#parseText');
+      assert.equal(await field('hukou').inputValue(), '');
+      assert.equal(await field('idType').inputValue(), '');
+      assert.deepEqual(errors, []);
+      console.log('通过：母版列筛选、隐私核对、年月拆分、工作年限待核对和自评版本切换');
+    }
   } catch (e) {
     console.log(
       '调试',

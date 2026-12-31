@@ -1,4 +1,4 @@
-import { keys, schema, read } from './data.js';
+import { keys, schema, read, blank, privateKeys, conflictingPeriod } from './data.js';
 import { $, el, icon, ask } from './ui.js';
 import { setupImport } from './import-ui.js';
 
@@ -39,7 +39,7 @@ restore.onclick = async () => {
     return;
   const backup = (await chrome.storage.local.get(backupKey))[backupKey];
   if (!backup) return status('找不到恢复记录', true);
-  data = backup;
+  data = { ...blank(), ...backup };
   section = 'base';
   importPending = true;
   changed();
@@ -93,8 +93,12 @@ function inputs(row, fields) {
   const grid = el('div', 'fields');
   for (const [key, title, type] of fields) {
     const wrap = el('label', type === 'area' ? 'wide' : '', title);
-    const field = el(type === 'area' ? 'textarea' : 'input');
-    if (type !== 'area') field.type = type;
+    const field = el(key === 'gender' ? 'select' : type === 'area' ? 'textarea' : 'input');
+    if (key === 'gender') {
+      field.append(new Option('请选择', ''));
+      for (const value of new Set(['男', '女', row[key]])) if (value) field.append(new Option(value, value));
+    } else if (type !== 'area') field.type = type;
+    if (key === 'idNumber') field.className = 'conceal';
     field.value = row[key] || '';
     field.placeholder =
       section === 'base'
@@ -112,6 +116,17 @@ function inputs(row, fields) {
     };
     wrap.append(field);
     grid.append(wrap);
+    if (key === 'workYears' && row.workYearsPending) {
+      const confirm = el('label', 'pending-years'),
+        box = el('input');
+      box.type = 'checkbox';
+      box.onchange = () => {
+        row.workYearsPending = !box.checked;
+        changed();
+      };
+      confirm.append(box, '已核对工作年限，允许填充（母版有待确认说明）');
+      grid.append(confirm);
+    }
   }
   return grid;
 }
@@ -131,6 +146,54 @@ function move(i, offset) {
   render();
   $('panel').children[i + offset].scrollIntoView({ block: 'center' });
 }
+function portrait() {
+  const group = el('div', 'portrait'),
+    picker = el('input'),
+    choose = el('button', '', data.photo ? '更换照片' : '添加照片');
+  picker.type = 'file';
+  picker.accept = 'image/jpeg,image/png';
+  picker.hidden = true;
+  picker.onchange = async () => {
+    const file = picker.files[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024 || !['image/jpeg', 'image/png'].includes(file.type))
+      return status('请选择不超过 2 MB 的 JPG 或 PNG 图片', true);
+    try {
+      const img = await createImageBitmap(file);
+      img.close();
+      const reader = new FileReader();
+      reader.onload = () => {
+        data.photo = reader.result;
+        changed();
+        render();
+      };
+      reader.onerror = () => status('照片读取失败', true);
+      reader.readAsDataURL(file);
+    } catch {
+      status('无法读取照片，请重新选择', true);
+    }
+  };
+  choose.onclick = () => picker.click();
+  group.append(picker, choose);
+  if (data.photo) {
+    const img = el('img'),
+      link = el('a', '', '另存照片'),
+      remove = el('button', '', '删除照片');
+    img.src = data.photo;
+    img.alt = '简历照片';
+    link.href = data.photo;
+    link.download = data.photo.startsWith('data:image/png') ? '简历照片.png' : '简历照片.jpg';
+    remove.onclick = () => {
+      delete data.photo;
+      changed();
+      render();
+    };
+    group.prepend(img);
+    group.append(link, remove);
+  }
+  group.append(el('small', '', '仅保存在本机，网页上传需手动选择'));
+  return group;
+}
 function render() {
   navigation();
   const s = schema[section];
@@ -140,13 +203,29 @@ function render() {
   const panel = $('panel');
   panel.replaceChildren();
   if (section === 'base') {
+    const personal = ['name', 'gender', 'phone', 'email', 'birth', 'city', 'nationality'];
+    const narrative = ['skills', 'intro'];
     for (const [title, fields] of [
-      ['个人资料', s.fields.slice(0, 6)],
-      ['求职偏好与链接', s.fields.slice(6, 10)],
-      ['技能与简介', s.fields.slice(10)],
+      ['个人资料', s.fields.filter(([k]) => personal.includes(k))],
+      ['隐私资料', s.fields.filter(([k]) => privateKeys.has(k))],
+      [
+        '求职偏好与链接',
+        s.fields.filter(([k]) => !personal.includes(k) && !privateKeys.has(k) && !narrative.includes(k)),
+      ],
+      ['技能与简介', s.fields.filter(([k]) => narrative.includes(k))],
     ]) {
       const card = el('section', 'card');
-      card.append(el('h2', 'subhead', title), inputs(data.base, fields));
+      card.append(el('h2', 'subhead', title));
+      if (title === '个人资料') card.append(portrait());
+      if (title === '隐私资料')
+        card.append(
+          el(
+            'p',
+            'privacy-note',
+            '仅在勾选「本次包含隐私资料」后填入可信网页。证件号码点击可查看。本机存储未额外加密。'
+          )
+        );
+      card.append(inputs(data.base, fields));
       panel.append(card);
     }
     return;
@@ -177,6 +256,25 @@ function render() {
       changed();
     };
     enable.append(box, '参与填充');
+    if (section === 'variants') {
+      enable.replaceChildren();
+      const use = el('button', '', '设为自我评价');
+      use.onclick = async () => {
+        if (!row.text?.trim()) return status('请先填写自评内容', true);
+        if (
+          data.base.intro &&
+          data.base.intro !== row.text &&
+          !(await ask('替换当前自我评价？', '将覆盖基本信息里的自我评价。请核对后保存。', '替换'))
+        )
+          return;
+        data.base.intro = row.text;
+        section = 'base';
+        changed();
+        render();
+        $('panel').querySelector('[data-key="intro"]').focus();
+      };
+      enable.append(use);
+    }
     actions.append(
       tool('up', '上移', () => move(i, -1), i === 0),
       tool('down', '下移', () => move(i, 1), i === list.length - 1),
@@ -190,6 +288,10 @@ function render() {
     );
     head.append(el('strong', '', s.title + ' ' + String(i + 1).padStart(2, '0')), enable, actions);
     card.append(head, inputs(row, s.fields));
+    if (section === 'campus' && conflictingPeriod(row))
+      card.append(
+        el('p', 'note', '任职时间同时含结束年月和“至今”，请修正后保存。核对前不填入整段任职时间。')
+      );
     panel.append(card);
   });
 }

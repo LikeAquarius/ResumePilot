@@ -226,3 +226,12 @@
     grid-template-columns: 1fr;
   }
 }
+.private-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: #884a14;
+  margin: 10px 0;
+  cursor: pointer;
+}

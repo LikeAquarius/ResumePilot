@@ -228,6 +228,55 @@ async function run() {
     );
     console.log('通过：未知必填问题不会因控件名误填，单次答案不写回资料');
   }
+  if (fs.existsSync(path.join(root, prefix, 'src/master.js'))) {
+    await page.evaluate(async () => {
+      const { resume } = await chrome.storage.local.get('resume');
+      Object.assign(resume.base, {
+        gender: '女',
+        nationality: '示例国',
+        idNumber: 'TEST-000X',
+        hukou: '示例地',
+        workYears: '9',
+        workYearsPending: true,
+      });
+      resume.education = [{ end: '2032-02' }];
+      await chrome.storage.local.set({ resume });
+    });
+    await target.setContent(
+      [
+        '<h2>基本信息</h2><label>国籍<input id="country"></label><label>户籍<input id="home"></label>',
+        '<label>身份证号码<input id="doc"></label><label>证件号码<input id="existing" value="kept"></label>',
+        '<label>工作年限<input id="years"></label><label>毕业时间<input type="date" id="grad"></label>',
+        '<label>身份证后六位<input name="idNumber" id="partial"></label><label>验证码<input name="idNumber" id="code"></label>',
+        '<fieldset><legend>性别</legend><label><input type="radio" name="sex">男</label><label><input id="female" type="radio" name="sex">女</label></fieldset>',
+        '<fieldset><legend>紧急联系人</legend><label>证件号码<input id="emergency"></label></fieldset>',
+      ].join('')
+    );
+    await popup();
+    await page.click('#fill');
+    await target.waitForFunction(() => document.querySelector('#country').value === '示例国');
+    assert(await target.isChecked('#female'));
+    for (const key of ['doc', 'home', 'grad', 'years']) assert.equal(await value('#' + key), '');
+    await page.evaluate(async () => {
+      const { resume } = await chrome.storage.local.get('resume');
+      resume.education[0].graduationDay = '2032-02-29';
+      await chrome.storage.local.set({ resume });
+    });
+    await page.check('#includePrivate');
+    await page.click('#fill');
+    await target.waitForFunction(() => document.querySelector('#doc').value === 'TEST-000X');
+    assert.equal(await value('#home'), '示例地');
+    assert.equal(await value('#grad'), '2032-02-29');
+    assert.equal(await value('#existing'), 'kept');
+    for (const key of ['years', 'partial', 'emergency', 'code']) assert.equal(await value('#' + key), '');
+    assert(!(await page.isChecked('#includePrivate')));
+    await page.click('#undo');
+    await target.waitForFunction(() => !document.querySelector('#doc').value);
+    await page.click('#fill');
+    await target.waitForFunction(() => document.querySelector('#grad').value === '2032-02-29');
+    assert.equal(await value('#doc'), '');
+    console.log('通过：一次性隐私授权、证件和户籍、保留原值、第三方保护、性别与精确毕业日期');
+  }
 }
 run()
   .catch((e) => {

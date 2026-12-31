@@ -1,4 +1,4 @@
-import { schema, keys } from './data.js';
+import { schema, keys, privateKeys } from './data.js';
 import { $, el, ask } from './ui.js';
 import { parseResume, assignTargets } from './resume-parser.js';
 import { extract } from './documents.js';
@@ -13,6 +13,7 @@ export function setupImport(getData, apply) {
     filtered = false,
     turn = 0;
   let last = null;
+  let photoChoice, checkYears;
   const setting = $('showReview');
   chrome.storage.local.get('showImportReview').then((result) => {
     setting.checked = result.showImportReview !== false;
@@ -33,7 +34,7 @@ export function setupImport(getData, apply) {
     if (!last) return;
     reset();
     dialog.showModal();
-    preview(last.text, last.name, last.warning, true);
+    preview(last.text, last.name, last.warning, true, last.parsed);
   };
   const notify = (text = '') => {
     $('importNotice').textContent = text;
@@ -46,6 +47,7 @@ export function setupImport(getData, apply) {
     $('importFoot').hidden = $('importReview').hidden = true;
     $('resumeFile').value = $('pasteText').value = $('rawText').value = '';
     controls = [];
+    photoChoice = null;
     source = null;
     list.replaceChildren();
     notify();
@@ -56,7 +58,9 @@ export function setupImport(getData, apply) {
     dialog.showModal();
   };
   $('importClose').onclick = () => dialog.close();
-  dialog.onclose = reset;
+  dialog.onclose = () => {
+    if (!dialog.open) reset();
+  };
   $('reselect').onclick = reset;
   $('pickFile').onclick = () => $('resumeFile').click();
   $('resumeFile').onchange = (e) => load(e.target.files[0]);
@@ -72,8 +76,8 @@ export function setupImport(getData, apply) {
     notify('正在本地提取文字…');
     $('parseText').disabled = $('pickFile').disabled = true;
     try {
-      const { text, warning } = await extract(file);
-      if (turn === request) preview(text, file.name, warning);
+      const parsed = await extract(file);
+      if (turn === request) preview(parsed.text, file.name, parsed.warning, false, parsed);
     } catch (e) {
       if (turn === request) notify(e.message);
     } finally {
@@ -83,11 +87,13 @@ export function setupImport(getData, apply) {
       }
     }
   }
-  function preview(text, name, warning = '', force = false) {
+  function preview(text, name, warning = '', force = false, parsed = {}) {
     if (!text.trim()) return notify('请先选择一份简历或粘贴文字。');
     let rows;
     try {
-      rows = parseResume(text);
+      rows = parsed.rows ? structuredClone(parsed.rows) : parseResume(text);
+      checkYears = !!parsed.checkYears;
+      for (const row of rows) if (row.k === 'base' && privateKeys.has(row.key)) row.review = true;
     } catch (e) {
       return notify(e.message);
     }
@@ -99,7 +105,7 @@ export function setupImport(getData, apply) {
       const seen = new Map();
       for (const row of rows) seen.set(row.target, (seen.get(row.target) || 0) + 1);
       let added = 0,
-        pending = 0;
+        pending = Number(!!parsed.photo && parsed.photo !== source.photo);
       for (const row of rows) {
         const { target, value } = row;
         if (target && oldValue(target) === value) continue;
@@ -118,8 +124,10 @@ export function setupImport(getData, apply) {
             continue;
           }
         }
-        if (k === 'base') draft.base[key] = value;
-        else {
+        if (k === 'base') {
+          draft.base[key] = value;
+          if (key === 'workYears') draft.base.workYearsPending = checkYears;
+        } else {
           const group = rows.filter((r) => r.k === k && r.index === row.index);
           const main = group.find((r) => r.key === schema[k].fields[0][0]);
           if (!main || main.review || seen.get(main.target) !== 1) {
@@ -132,7 +140,7 @@ export function setupImport(getData, apply) {
         added++;
       }
       for (const k of keys.slice(1)) draft[k] = draft[k].filter(Boolean);
-      last = { text, name, warning };
+      last = { text, name, warning, parsed };
       dialog.close();
       if (added) apply(draft, added);
       $('quickInfo').hidden = false;
@@ -149,9 +157,23 @@ export function setupImport(getData, apply) {
     list.replaceChildren();
     controls = [];
     filtered = false;
+    if (parsed.photo && parsed.photo !== source.photo) {
+      const card = el('label', 'candidate portrait'),
+        box = el('input'),
+        img = el('img');
+      box.type = 'checkbox';
+      box.id = 'importPhoto';
+      box.onchange = update;
+      img.src = parsed.photo;
+      img.alt = '照片预览';
+      card.append(box, img, source.photo ? '替换本机照片' : '保存照片到本机，网页上传需手动选择');
+      list.append(card);
+      photoChoice = { box, value: parsed.photo };
+    }
     for (const row of rows) append(row);
     update();
     list.scrollTop = 0;
+    if (parsed.rows && rows.some((r) => privateKeys.has(r.key))) warning += '隐私项请勾选后导入。';
     notify(warning || (!rows.length ? '未识别出字段，请选中左侧文字手动添加。' : ''));
   }
   function targets(select) {
@@ -201,10 +223,14 @@ export function setupImport(getData, apply) {
       const target = select.value,
         prior = oldValue(target);
       const same = !!prior && prior.trim() === field.value.trim();
+      const sensitive = privateKeys.has(target.split('.')[2]);
+      field.classList.toggle('conceal', target === 'base.0.idNumber');
       const conflict = !!prior && !same;
       custom.hidden = target !== 'custom';
       note.hidden = !prior;
-      note.textContent = prior ? '现有值 · ' + prior : '';
+      note.textContent = prior
+        ? '现有值 · ' + (target === 'base.0.idNumber' ? '••••' + prior.slice(-4) : prior)
+        : '';
       control.review = !target || !!row.review || conflict || target === 'custom' || row.target !== target;
       flag.textContent = !target
         ? '未归类'
@@ -214,9 +240,11 @@ export function setupImport(getData, apply) {
             ? '有冲突'
             : target === 'custom'
               ? '停用'
-              : control.review
-                ? '待确认'
-                : '新增';
+              : sensitive
+                ? '隐私'
+                : control.review
+                  ? '待确认'
+                  : '新增';
       card.dataset.kind = same ? 'same' : control.review ? 'review' : 'ready';
       box.disabled = !target || same;
       if (initial || box.disabled) box.checked = !box.disabled && !control.review;
@@ -242,8 +270,10 @@ export function setupImport(getData, apply) {
     return control;
   }
   function update() {
-    const count = controls.filter((c) => c.box.checked).length;
-    const pending = controls.filter((c) => !c.box.checked && c.card.dataset.kind === 'review').length;
+    const count = controls.filter((c) => c.box.checked).length + Number(!!photoChoice?.box.checked);
+    const pending =
+      controls.filter((c) => !c.box.checked && c.card.dataset.kind === 'review').length +
+      Number(!!photoChoice && !photoChoice.box.checked);
     $('summary').textContent = '已选 ' + count + ' 项 · 待核对 ' + pending + ' 项';
     $('applyImport').disabled = !count;
     $('applyImport').textContent = '加入草稿 (' + count + ')';
@@ -271,6 +301,11 @@ export function setupImport(getData, apply) {
       customs = new Set(draft.custom.map((r) => r.name?.trim()));
     const changes = [];
     let added = 0;
+    if (photoChoice?.box.checked) {
+      if (source.photo) changes.push('替换本机照片');
+      draft.photo = photoChoice.value;
+      added++;
+    }
     for (const c of controls) {
       if (!c.box.checked) continue;
       const stop = (reason) => {
@@ -306,8 +341,10 @@ export function setupImport(getData, apply) {
         }
         const prior = oldValue(target);
         if (prior) changes.push(title + '：' + prior + ' → ' + value);
-        if (k === 'base') draft.base[key] = value;
-        else {
+        if (k === 'base') {
+          draft.base[key] = value;
+          if (key === 'workYears') draft.base.workYearsPending = checkYears;
+        } else {
           if (!draft[k][index]) draft[k][index] = { enabled: true };
           draft[k][index][key] = value;
         }

@@ -1,4 +1,4 @@
-import { read, compile, blank } from './data.js';
+import { read, compile, blank, privateKeys } from './data.js';
 import { $, el, icon, ask } from './ui.js';
 
 const demo = document.body.classList.contains('demo');
@@ -21,18 +21,23 @@ if (demo) {
   $('demo').hidden = true;
   $('badge').textContent = '虚构资料';
 }
-let data, items, tabId;
+let items, tabId, hasPrivate;
 if (!demo) {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   tabId = tab?.id;
 }
 async function refresh() {
   const resume = demo ? profile : await read();
-  data = compile(resume);
-  items = data.entries.filter((a) => a.value);
+  items = compile(resume).entries.filter((a) => a.value);
+  hasPrivate = [...privateKeys].some((k) => resume.base[k]?.trim());
+  if (!demo) $('privateChoice').hidden = !hasPrivate;
   $('person').textContent = resume.base.name || '我的简历';
   $('avatar').replaceChildren(resume.base.name?.trim()[0] || icon('base'));
-  $('count').textContent = items.length ? '可填 ' + items.length + ' 项资料' : '尚未添加资料';
+  $('count').textContent =
+    items.length || hasPrivate
+      ? '可填 ' + items.length + ' 项资料' + (hasPrivate ? ' · 隐私项默认关闭' : '')
+      : '尚未添加资料';
+  return resume;
 }
 function message(text = '', error = false) {
   $('notice').textContent = text;
@@ -160,16 +165,18 @@ function show(report) {
 $('fill').onclick = safe(async () => {
   $('fill').disabled = true;
   try {
-    await refresh();
-    if (!items.length) return message('请先打开「管理简历」，填写并保存资料。', true);
-    show(await run('scan', data));
+    const once = !demo && $('includePrivate').checked;
+    if (!demo) $('includePrivate').checked = false;
+    const resume = await refresh();
+    if (!items.length && !hasPrivate) return message('请先打开「管理简历」，填写并保存资料。', true);
+    show(await run('scan', compile(resume, once)));
   } finally {
     $('fill').disabled = false;
   }
 });
 $('undo').onclick = safe(async () => show(await run('undo')));
 await refresh();
-if (!items.length) message('从「管理简历」开始，或先用虚构资料试填。');
+if (!items.length && !hasPrivate) message('从「管理简历」开始，或先用虚构资料试填。');
 if (!demo) {
   try {
     const previous = await run('status');

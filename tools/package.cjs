@@ -35,6 +35,7 @@ const tree = git('ls-tree', '-r', '--name-only', commit, '--', 'src', 'assets', 
   .toString()
   .trim()
   .split('\n');
+if (tree.includes('src/master.js')) files.push('src/master.js');
 if (tree.includes('src/import-ui.js')) {
   files.push(
     'src/import-ui.js',
