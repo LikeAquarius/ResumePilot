@@ -1,0 +1,267 @@
+#quickInfo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  border: 1px solid #cde4db;
+  background: #eff9f5;
+  padding: 12px 15px;
+  margin: 0 0 20px;
+  border-radius: 10px;
+}
+#quickInfo span {
+  flex: 1;
+  min-width: 160px;
+}
+#quickInfo button {
+  padding: 5px 9px;
+  font-size: 13px;
+}
+.confirm-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+#reviewHint {
+  margin: 4px 0 16px;
+}
+#showReview {
+  width: 16px;
+  height: 16px;
+}
+#restoreImport {
+  width: 100%;
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+#importer {
+  padding: 0;
+  width: min(520px, 94vw);
+  max-width: none;
+  max-height: 93vh;
+  overflow: auto;
+}
+#importer:has(#importReview:not([hidden])) {
+  width: min(1120px, 96vw);
+}
+.import-head,
+.import-foot,
+.map-head,
+.candidate-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.import-head {
+  padding: 18px 24px;
+  border-bottom: 1px solid var(--line);
+}
+.import-head > div {
+  min-width: 0;
+}
+#importSub {
+  display: block;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--muted);
+}
+#importClose {
+  font-size: 22px;
+  padding: 0 10px;
+  border-color: transparent;
+}
+#importStart {
+  padding: 22px 24px;
+}
+#pickFile {
+  width: 100%;
+  display: grid;
+  justify-items: center;
+  padding: 30px 12px;
+  border: 1px dashed #8eb9ac;
+  background: #f4faf8;
+  margin-bottom: 20px;
+  white-space: normal;
+}
+#pickFile svg {
+  width: 26px;
+  height: 26px;
+  color: var(--green);
+}
+#pickFile span:last-child,
+.source-note,
+.import-foot span {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 13px;
+}
+#pasteText {
+  margin: 8px 0 14px;
+}
+#importReview {
+  display: grid;
+  grid-template-columns: 39% 61%;
+  height: min(65vh, 680px);
+}
+#importReview section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  padding: 18px 22px;
+}
+#importReview h3 {
+  font-size: 15px;
+}
+.source-pane {
+  background: #f4f7f6;
+  border-right: 1px solid var(--line);
+}
+#rawText {
+  flex: 1;
+  resize: none;
+  font-size: 13px;
+  line-height: 1.8;
+  background: transparent;
+  border: 0;
+  padding: 4px;
+  min-height: 0;
+}
+.map-head {
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.select-all:has(:disabled) {
+  color: var(--muted);
+  cursor: default;
+}
+#selectAll {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+#importReview #summary {
+  margin-right: auto;
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 500;
+}
+#focusReview {
+  font-size: 12px;
+  padding: 5px 8px;
+}
+#mapRows {
+  overflow: auto;
+  scrollbar-width: thin;
+  padding-right: 6px;
+}
+.candidate {
+  border: 1px solid var(--line);
+  padding: 12px;
+  border-radius: 10px;
+  margin: 0 0 12px;
+  display: grid;
+  gap: 8px;
+}
+.candidate-head select {
+  font-size: 13px;
+  font-weight: 600;
+  border: 0;
+  background: #f4f7f6;
+  padding: 6px;
+}
+.candidate-head span {
+  font-size: 12px;
+  color: #136250;
+  background: #e6f5ec;
+  padding: 2px 7px;
+  white-space: nowrap;
+  border-radius: 5px;
+}
+.candidate[data-kind='review'] .candidate-head span {
+  color: #935012;
+  background: #fff0d9;
+}
+.candidate[data-kind='same'] .candidate-head span {
+  color: #586964;
+  background: #eff3f2;
+}
+.candidate textarea {
+  min-height: 40px;
+  padding: 8px 10px;
+}
+.candidate input[type='checkbox'] {
+  height: 16px;
+  width: 16px;
+  flex: none;
+}
+.existing,
+.candidate details {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+.candidate summary {
+  cursor: pointer;
+}
+#importNotice:not(:empty) {
+  background: #fff4e1;
+  color: #894512;
+  padding: 9px 24px;
+  font-size: 13px;
+}
+.import-foot {
+  padding: 16px 22px;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 920px) {
+  header {
+    flex-wrap: wrap;
+  }
+  .import-foot span {
+    display: none;
+  }
+}
+@media (max-width: 700px) {
+  #importReview {
+    display: flex;
+    flex-direction: column;
+    height: 63vh;
+  }
+  #importReview .source-pane {
+    max-height: 30%;
+    padding: 10px 18px;
+  }
+  .source-pane .source-note {
+    display: none;
+  }
+  .source-pane button {
+    padding: 2px;
+  }
+  .mapping-pane {
+    flex: 1;
+  }
+  .import-foot {
+    padding: 12px;
+  }
+  header .actions {
+    gap: 4px;
+  }
+  header button {
+    padding: 8px;
+  }
+}

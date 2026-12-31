@@ -137,6 +137,38 @@ header {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px 24px;
 }
+.portrait,
+.candidate.portrait {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0 0 20px;
+}
+.portrait img {
+  width: 64px;
+  height: 82px;
+  object-fit: contain;
+  border-radius: 6px;
+  background: #f2f6f5;
+}
+.portrait small,
+.privacy-note {
+  color: #586e68;
+  font-size: 13px;
+}
+.privacy-note {
+  margin: 0 0 18px;
+}
+.conceal:not(:focus) {
+  -webkit-text-security: disc;
+}
+.fields label.pending-years {
+  display: flex;
+  align-items: center;
+  color: #94500d;
+  font-size: 13px;
+}
 .fields label {
   display: grid;
   gap: 7px;

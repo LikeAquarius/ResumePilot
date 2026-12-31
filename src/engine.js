@@ -10,7 +10,8 @@
       .replace(/[\s*：:./_\-()（）【】\[\]]/g, '');
   const labelText = (node) => node?.textContent?.trim().slice(0, 160) || '';
   const denied =
-    /密码|口令|验证码|校验码|动态码|短信码|安全码|授权|协议|隐私|同意|承诺|条款|声明|订阅|免责|知悉|已阅读|确认阅读|阅读并|身份证|银行卡|签名|passw|captcha|verification|onetimecode|smscode|otp\b|consent|terms|agree|privacy|subscribe|creditcard|ccnumber|ccname|cccsc|ccexp|signature/i;
+    /密码|口令|验证码|校验码|动态码|短信码|安全码|授权|协议|隐私|同意|承诺|条款|声明|订阅|免责|知悉|已阅读|确认阅读|阅读并|银行卡|签名|passw|captcha|verification|onetimecode|smscode|otp\b|consent|terms|agree|privacy|subscribe|creditcard|ccnumber|ccname|cccsc|ccexp|signature/i;
+  const identity = /身份证|证件号|证件类型|idcard|idnumber|documentnumber/i;
   const thirdParty =
     /紧急|推荐人|父亲|母亲|家属|联系人姓名|证明人|监护人|亲属|家庭成员|emergency|reference|guardian/i;
   const selectors = 'input,select,textarea';
@@ -129,7 +130,7 @@
       !/^(password|file|hidden|submit|reset|button|image|range|color)$/i.test(kind(r.e))
     );
   }
-  function plan(r, value) {
+  function plan(r, value, key) {
     const e = r.e;
     if (!value || !allowed(r) || !selectable(e)) return { error: '控件不可写或受保护' };
     if (r.radio || e.tagName === 'SELECT') {
@@ -137,7 +138,12 @@
       const options = items.filter(
         (o) => !o.matches(':disabled') && (r.radio ? selectable(o) : o.value !== '')
       );
-      const matched = options.filter((o) => norm(r.radio ? optionName(o) : o.text) === norm(value));
+      const caption = (o) => norm(r.radio ? optionName(o) : o.text);
+      let matched = options.filter((o) => caption(o) === norm(value));
+      if (!matched.length && key === 'idType') {
+        const aliases = ['身份证', '居民身份证', '中华人民共和国居民身份证'];
+        if (aliases.includes(norm(value))) matched = options.filter((o) => aliases.includes(caption(o)));
+      }
       const found = matched.length ? matched : options.filter((o) => norm(o.value) === norm(value));
       return found.length === 1
         ? { next: r.radio ? found[0] : found[0].index }
@@ -222,7 +228,15 @@
       const hits = entries.filter(
         (a) => (a.i === 0 || a.k === 'custom') && a.names.some((n) => norm(n) === text)
       );
-      if (!hits.length) continue;
+      // 明确写出的中文问题优先于控件的技术名称，防止把同一份资料填入不同问题。
+      if (!hits.length) {
+        if (
+          /[\u3400-\u9fff]|[a-z]\s+[a-z]/i.test(hint) &&
+          !/^(请选择|请输入|请填写|请提供|please enter|please select)$/i.test(hint.trim())
+        )
+          return null;
+        continue;
+      }
       const inGroup = hits.filter((a) => a.k === ctx.k);
       const candidates = inGroup.length ? inGroup : hits;
       if (candidates.length !== 1) return null;
@@ -256,6 +270,7 @@
         label: labels[0]?.slice(0, 54) || '未命名字段',
         state: 'skip',
         reason: '未找到明确匹配',
+        required: e.required || e.getAttribute('aria-required') === 'true',
       };
       rows.push(row);
       if (!allowed(r)) {
@@ -296,8 +311,36 @@
         item = entries.find((a) => a.k === match.k && a.i === counter.index && a.key === match.key);
         row.label = groups[match.k].title + ' ' + (counter.index + 1) + ' · ' + row.label;
       }
-      records.push(r);
-      row.manual = true;
+      const documentField = identity.test(labels.map(norm).join(' '));
+      if (documentField && !['idType', 'idNumber'].includes(item?.key)) {
+        row.reason = '证件字段需明确匹配';
+        continue;
+      }
+      if (item?.sensitive) {
+        if (item.locked) {
+          row.reason = '隐私资料默认关闭';
+          continue;
+        }
+        if (
+          !item.names.some((n) => norm(n) === norm(labels[0])) ||
+          (item.key === 'idNumber' && !['text', 'tel'].includes(e.type))
+        ) {
+          row.reason = '隐私字段需明确匹配';
+          continue;
+        }
+      }
+      if (item?.pending) {
+        row.reason = item.key === 'period' ? '请在校内任职中核对任职时间' : '请在基本信息中确认工作年限';
+        continue;
+      }
+      if (item?.k === 'education' && item.key === 'end' && e.type === 'date') {
+        const exact = entries.find((a) => a.k === 'education' && a.i === item.i && a.key === 'graduationDay');
+        if (exact?.value && (!item.value || exact.value.slice(0, 7) === item.value)) item = exact;
+      }
+      row.manual = !item?.sensitive;
+      if (row.manual) records.push(r);
+      row.editable = ['text', 'textarea', 'tel', 'url', 'email', 'month', 'date', 'number'].includes(e.type);
+      row.limit = e.maxLength;
       row.suggest = item?.id;
       const before = describe(r, current(r));
       if (before) {
@@ -309,11 +352,15 @@
         if (match) row.reason = '没有对应资料';
         continue;
       }
+      if (e.type === 'date' && /^\d{4}-\d{2}$/.test(item.value)) {
+        row.reason = '仅有年月，请补充具体日期';
+        continue;
+      }
       if (e.type === 'checkbox' && !e.labels?.length && !e.getAttribute('aria-label')) {
         row.reason = '复选框需手动确认';
         continue;
       }
-      const { next, error } = plan(r, item.value);
+      const { next, error } = plan(r, item.value, item.key);
       if (error) {
         row.reason = error;
         continue;
@@ -349,6 +396,7 @@
   function manual({ id, value, confirm }) {
     const r = records.find((a) => a.id === id);
     if (!r || !r.nodes.every((n) => n.isConnected)) return { error: '页面已更新，请重新扫描' };
+    if (identity.test(names(r.e, r.radio).map(norm).join(' '))) return { error: '证件字段需重新匹配' };
     const { next, error } = plan(r, value);
     if (error) return { error };
     const before = describe(r, current(r)),
