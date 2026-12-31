@@ -1,7 +1,8 @@
 // 隔离环境内的选择器适配。只点与当前控件关联的选项，不点击提交、确定或无关按钮。
 (() => {
   if (globalThis.resumeControls) return;
-  const listSelector = '[role=listbox],.ant-select-dropdown,.el-select-dropdown,.rc-select-dropdown';
+  const listSelector =
+    '[role=listbox],.ant-select-dropdown,.el-select-dropdown,.rc-select-dropdown,.ant-select-dropdown-menu';
   const calendars = '.ant-calendar,.ant-picker-dropdown,.el-picker-panel,[role=dialog][aria-label*="日期"]';
   const visible = (e) =>
     !!e?.isConnected &&
@@ -25,7 +26,7 @@
     );
     return (
       outer ||
-      e.closest('[role=combobox]') ||
+      e.closest('[role=combobox],.ant-select-selection,.rc-select-selection') ||
       (e.matches('input[aria-controls],input[aria-owns],input[aria-autocomplete=list]') ? e : null)
     );
   }
@@ -37,11 +38,17 @@
     return (
       selected?.textContent ||
       e.value ||
+      parent?.querySelector('input:not([type=hidden])')?.value ||
       e.getAttribute('aria-valuetext') ||
-      (e.matches('[role=combobox]:not(input)') ? e.textContent : '')
+      (e.matches('[role=combobox]:not(input)') &&
+      !e.querySelector(
+        'input,.ant-select-selection__placeholder,.ant-select-selection-placeholder,.rc-select-selection-placeholder'
+      )
+        ? e.textContent
+        : '')
     )
       .trim()
-      .replace(/^(请选择|请搜索|请选择或输入|select\b).*$/i, '');
+      .replace(/^(请选择|请先选择|请搜索|请选择或输入|select\b).*$/i, '');
   }
   function regionParts(value) {
     const flat = value.replace(/[\s,，/／、>·-]/g, '');
@@ -51,7 +58,12 @@
     const parts = flat.match(/^(.+?(?:省|自治区|特别行政区))(.+?(?:市|自治州|地区|盟))?(.*)$/);
     if (parts && parts[2]) return parts.slice(1);
     const list = value.split(/[\s,，/／、>·-]+/).filter(Boolean);
-    return list.length > 1 ? list : parts ? parts.slice(1) : [];
+    if (list.length > 1) return list;
+    if (parts) return [parts[1], parts[3]];
+    const abbreviated = flat.match(
+      /^(黑龙江|吉林|辽宁|内蒙古|河北|山西|江苏|浙江|安徽|福建|江西|山东|河南|湖北|湖南|广东|广西|海南|四川|贵州|云南|西藏|陕西|甘肃|青海|宁夏|新疆|台湾)(.+)$/
+    );
+    return abbreviated && !/^[市区县]/.test(abbreviated[2]) ? abbreviated.slice(1) : [];
   }
   const short = (s) =>
     s.trim().replace(/(?:壮族自治区|维吾尔自治区|回族自治区|自治区|特别行政区|省|市)$/, '');
@@ -150,23 +162,39 @@
       await sleep(85);
     }
   }
-  async function choose(e, value, key, norm) {
+  function optionIn(menu, value, key, norm) {
+    if (!menu || menu.getAttribute('aria-multiselectable') === 'true') return;
+    const candidates = [
+      ...menu.querySelectorAll(
+        '[role=option],.ant-select-item-option,.ant-select-dropdown-menu-item,.el-select-dropdown__item,.rc-select-item-option'
+      ),
+    ].filter(safe);
+    const found = matching(candidates, (o) => o.textContent.trim(), value, key, norm);
+    return found.length === 1 ? found[0] : null;
+  }
+  async function choose(e, value, key, norm, resolve = () => e) {
     const date = ['birth', 'start', 'end', 'graduationDay', 'date'].includes(key);
     const root = host(e) || e;
-    const search = ['school', 'major'].includes(key) && e.tagName === 'INPUT' && !e.readOnly;
+    const search = ['school', 'major', 'region'].includes(key);
+    let input;
     const selector = date ? calendars : listSelector;
     const old = new Set([...document.querySelectorAll(selector)].filter(visible));
     if (
       !safe(root) ||
       selection(e) ||
+      root.querySelector('.ant-select-selection--multiple') ||
       root.closest('.ant-select-multiple,.ant-select-disabled,.is-disabled,[aria-multiselectable=true]')
     )
       return false;
     let typed = false,
+      changed = false,
       chosen = false;
+    const onChange = () => {
+      changed = true;
+    };
     const type = (str) => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, str);
-      e.dispatchEvent(new Event('input', { bubbles: true }));
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, str);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
     };
     try {
       const trigger =
@@ -175,44 +203,81 @@
         ) || e;
       e.focus({ preventScroll: true });
       if (!popup(e, selector, old)) click(trigger);
-      if (search && !e.value) {
-        type(value);
-        typed = true;
-      }
-      const menu = await waitFor(() => popup(e, selector, old));
-      if (!menu || !e.isConnected || menu.getAttribute('aria-multiselectable') === 'true') return false;
+      const getMenu = () => popup(e, selector, old);
+      const find = () => optionIn(getMenu(), value, key, norm);
       let option;
-      if (date) option = await dateOption(menu, value);
-      else
-        option = await waitFor(() => {
-          const options = [
-            ...menu.querySelectorAll(
-              '[role=option],.ant-select-item-option,.ant-select-dropdown-menu-item,.el-select-dropdown__item,.rc-select-item-option'
-            ),
-          ].filter(safe);
-          const found = matching(options, (o) => o.textContent.trim(), value, key, norm);
-          return found.length === 1 ? found[0] : null;
-        }, 500);
+      if (date) {
+        const calendar = await waitFor(getMenu);
+        if (calendar) option = await dateOption(calendar, value);
+      } else {
+        option = await waitFor(find, search ? 240 : 1200);
+        if (!option && search && resolve() === e && !selection(e)) {
+          const candidates = [...(root.tagName === 'INPUT' ? [root] : root.querySelectorAll('input'))].filter(
+            (x) =>
+              ['text', 'search'].includes(x.type) &&
+              !x.readOnly &&
+              safe(x) &&
+              !x.value &&
+              !x.matches(':disabled,[aria-readonly=true]') &&
+              (x === e ||
+                x.matches(
+                  '[role=combobox],.ant-select-search__field,.ant-select-selection-search-input,.rc-select-selection-search-input'
+                ))
+          );
+          if (candidates.length === 1) {
+            input = candidates[0];
+            typed = true;
+            type(value);
+          }
+          option = await waitFor(find, 1500);
+        }
+      }
+      const menu = getMenu();
       if (
         !option ||
         !safe(option) ||
-        !menu.contains(option) ||
+        !menu?.contains(option) ||
         !e.isConnected ||
-        (typed ? e.value !== value : !!selection(e))
+        resolve() !== e ||
+        (typed ? input.value !== value : !!selection(e)) ||
+        (!date && find() !== option)
       )
         return false;
+      if (typed) input.addEventListener('change', onChange);
       click(option);
       chosen = true;
       await sleep(50);
       return !!(await waitFor(() => {
-        const text = selection(e);
+        const live = resolve();
+        if (!live?.isConnected) return false;
+        const text = selection(live);
+        if (
+          typed &&
+          !changed &&
+          key === 'region' &&
+          input.isConnected &&
+          input.value === value &&
+          !root.querySelector(
+            '.ant-select-selection-item,.ant-select-selection-selected-value,.rc-select-selection-item,[data-selected-label]'
+          ) &&
+          !live.getAttribute('aria-valuetext') &&
+          !live.readOnly
+        )
+          return false;
         return (
           (date ? dayFormat(text) === value : norm(text) === norm(value) || equivalent(text, value, key)) &&
-          (!typed || !visible(menu) || e.getAttribute('aria-expanded') === 'false')
+          (!typed || !visible(menu) || live.getAttribute('aria-expanded') === 'false')
         );
-      }, 400));
+      }, 900));
     } finally {
-      if (!chosen && typed && e.value === value) type('');
+      input?.removeEventListener('change', onChange);
+      if (
+        typed &&
+        input.isConnected &&
+        input.value === value &&
+        (!chosen || (!changed && key === 'region' && !!popup(e, selector, old)))
+      )
+        type('');
       if (!chosen)
         e.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
     }

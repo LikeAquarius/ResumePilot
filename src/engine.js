@@ -15,8 +15,7 @@
   const identity = /身份证|证件号|证件类型|idcard|idnumber|documentnumber/i;
   const thirdParty =
     /紧急|推荐人|父亲|母亲|家属|联系人姓名|证明人|监护人|亲属|家庭成员|emergency|reference|guardian/i;
-  const selectors =
-    'input,select,textarea,[role=combobox]:not(input,select,textarea,button):not(:has(input,select,textarea))';
+  const selectors = 'input,select,textarea,[role=combobox]:not(button,a,select,textarea)';
   const fieldBox =
     '.form-item,.form-group,.field,.ant-form-item,.el-form-item,.formItem,.form-row,.form-group-item,[data-field]';
   const captionSelector =
@@ -360,38 +359,119 @@
     }
     return missing;
   }
-  function regionInfo(e) {
-    let box = e.parentElement,
-      name = '';
-    const address = /^(现居城市|现居地|现居住地|居住城市|户籍|户籍地|户籍所在地|户口所在地|籍贯)$/;
-    for (let depth = 0; depth < 8 && box && box !== document.body; depth++, box = box.parentElement) {
-      name = box.getAttribute('aria-label') || label(box.querySelector(captionSelector));
+  // 同一选择器可能同时有外层 combobox 和内部搜索框。只对外层操作一次。
+  function controls(root) {
+    return [...root.querySelectorAll(selectors)].filter((e) => {
+      if (!shown(e) || e.type === 'hidden') return false;
       if (
-        !name &&
-        box.firstElementChild &&
-        !box.firstElementChild.contains(e) &&
-        !box.firstElementChild.querySelector(selectors)
+        e.matches('[role=combobox]:not(input)') &&
+        e.querySelector(
+          'input[type=password],input[type=file],input[autocomplete=one-time-code],input[type=submit]'
+        )
       )
-        name = labelText(box.firstElementChild);
-      if (address.test(norm(name))) break;
-      if (box.matches(fieldBox) && name) return;
+        return false;
+      const outer = e.parentElement?.closest('[role=combobox]');
+      return !outer || !shown(outer) || !outer.matches(selectors);
+    });
+  }
+  const address =
+    /^(现居城市|现居地|现居住地|居住城市|当前所在城市|户籍|户籍地|户籍所在地|户口所在地|籍贯|祖籍|期望城市|期望工作城市|期望工作地点|意向城市)$/;
+  function regionInfo(e) {
+    let box = e.parentElement;
+    for (let depth = 0; depth < 9 && box && box !== document.body; depth++, box = box.parentElement) {
+      const first = box.firstElementChild;
+      const name =
+        box.getAttribute('aria-label') ||
+        label(box.querySelector(captionSelector)) ||
+        (first && !first.contains(e) && !first.querySelector(selectors) ? labelText(first) : '');
+      if (!address.test(norm(name))) {
+        if (box.matches(fieldBox) && name) return;
+        continue;
+      }
+      const inputs = controls(box);
+      const index = inputs.indexOf(e);
+      // 只有省份时必须有清晰的省级提示，避免把单个全地址选择器当作省份。
+      if (
+        inputs.length === 1 &&
+        ![
+          e.placeholder,
+          e.getAttribute('aria-label'),
+          e.selectedOptions?.[0]?.text,
+          labelText(
+            widgets
+              .host(e)
+              ?.querySelector('.ant-select-selection__placeholder,.ant-select-selection-placeholder')
+          ),
+        ].some((t) => /^(省|省份|省级行政区)$/.test(norm(t)))
+      )
+        return;
+      if (
+        index < 0 ||
+        inputs.length > 3 ||
+        inputs.some((x) => !(x.tagName === 'SELECT' || widgets.host(x) || x.readOnly))
+      )
+        return;
+      return { box, index, name, inputs };
     }
-    if (!box || box === document.body || !address.test(norm(name))) return;
-    const inputs = [...box.querySelectorAll(selectors)].filter(
-      (x) =>
-        shown(x) &&
-        !x.matches('input[type=hidden]') &&
-        (x.tagName === 'SELECT' || widgets.host(x) || x.readOnly)
+  }
+  const sameRegion = (a, b) => !!a && !!b && (norm(a) === norm(b) || widgets.equivalent(a, b, 'region'));
+  const regionControl = (e) => ({ e, nodes: [e], widget: e.tagName !== 'SELECT' });
+  const inactive = (e) =>
+    e.matches(':disabled') ||
+    !!e.closest('[aria-disabled=true],.ant-select-disabled,.is-disabled,.rc-select-disabled');
+  // 先在原行重新取控件。整行被替换时，只有前后均唯一、字段和上下文一致才继续。
+  function liveRegion(f, groups, entries, parts) {
+    const { region, match } = f;
+    const { box, name, index, inputs } = region;
+    const root = box.isConnected ? box : document;
+    if (root === document && !region.unique) return;
+    const candidates = controls(root)
+      .map(regionInfo)
+      .filter(
+        (a) =>
+          a &&
+          a.index === index &&
+          (root === document || a.box === box) &&
+          norm(a.name) === norm(name) &&
+          (a.inputs.length === inputs.length || inputs.length === 1)
+      );
+    if (candidates.length !== 1) return;
+    const group = candidates[0];
+    const e = group.inputs[index];
+    const r = regionControl(e);
+    if (!allowed(r) || e.multiple || (r.widget !== f.r.widget && index < inputs.length)) return;
+    const ctx = sectionOf(e, groups);
+    const fresh = findEntry([group.name, ...names(e, false)], ctx, entries, e);
+    if (ctx.k !== f.ctx.k || !fresh || fresh.id !== match?.id || fresh.uncertain) return;
+    for (let i = 0; i < index; i++) {
+      if (!sameRegion(existing(regionControl(group.inputs[i])), parts[i])) return;
+    }
+    return e;
+  }
+  async function locateRegion(f, resolve, value) {
+    let last;
+    const live = await widgets.waitFor(
+      () => {
+        const e = resolve();
+        if (!e || inactive(e)) return;
+        if (f.region.index && last !== e) {
+          last = e;
+          return;
+        }
+        const r = regionControl(e);
+        if (f.region.index && !r.widget && !existing(r) && plan(r, value, 'region').error) return;
+        return e;
+      },
+      f.region.index ? 2100 : 500
     );
-    const index = inputs.indexOf(e);
-    if (index < 0 || inputs.length < 2 || inputs.length > 3) return;
-    if ([...box.querySelectorAll(selectors)].some((n) => shown(n) && !inputs.includes(n))) return;
-    return { box, index, name };
+    if (!live) return false;
+    Object.assign(f.r, regionControl(live));
+    return true;
   }
   function inspect(entries, groups) {
     const fields = [],
       seen = new Set();
-    const all = [...document.querySelectorAll(selectors)];
+    const all = controls(document);
     for (const e of all) {
       if (seen.has(e) || !shown(e) || /^(hidden|submit|reset|button|image|range|color)$/i.test(kind(e)))
         continue;
@@ -426,6 +506,7 @@
             'diploma',
             'gender',
             'city',
+            'location',
             'origin',
             'hukou',
             'school',
@@ -448,7 +529,25 @@
         continue;
       }
       fields.push({ r, row, ctx, match, labels, region });
+      if (region?.inputs.length === 1 && match?.value && widgets.regionParts(match.value)[1]) {
+        const cityRow = { ...row, id: ++sequence, label: region.name + ' · 市' };
+        rows.push(cityRow);
+        fields.push({
+          r: { ...r, id: cityRow.id },
+          row: cityRow,
+          ctx,
+          match,
+          labels,
+          region: { ...region, index: 1 },
+        });
+      }
     }
+    for (const { region } of fields)
+      if (region) {
+        region.unique =
+          fields.filter((f) => f.region?.index === region.index && norm(f.region.name) === norm(region.name))
+            .length === 1;
+      }
     return fields;
   }
   let busy = false;
@@ -472,27 +571,37 @@
     let customCount = 0;
     for (const f of fields) {
       const { r, row, labels, region, match } = f;
-      const e = r.e;
       let item = f.item;
+      let resolve;
       if (f.blocked) {
         row.reason = f.blocked;
         continue;
       }
-      if (!allowed(r)) {
-        row.reason = '控件已变化，请重新扫描';
+      if (region && item?.locked) {
+        row.reason = '隐私资料默认关闭';
         continue;
       }
-      if (region) {
+      if (region && item?.value) {
         if (!region.index) regions.set(region.box, { next: 0 });
         if (regions.get(region.box)?.next !== region.index) {
           row.reason = '请先核对上一级地区';
           continue;
         }
-        if (region.index) await widgets.waitFor(() => !e.matches(':disabled,[aria-disabled=true]'), 600);
+        const parts = widgets.regionParts(item.value);
+        resolve = () => liveRegion(f, groups, entries, parts);
+        if (parts[region.index] && !(await locateRegion(f, resolve, parts[region.index]))) {
+          row.reason = '地区控件已变化或选项未就绪，请核对';
+          continue;
+        }
+      }
+      const e = r.e;
+      if (!allowed(r)) {
+        row.reason = '控件已变化，请重新扫描';
+        continue;
       }
       if (
         e.multiple ||
-        e.matches(':disabled,[aria-disabled=true]') ||
+        inactive(e) ||
         (!r.widget &&
           (!selectable(e) ||
             ![
@@ -595,7 +704,16 @@
         continue;
       }
       if (r.widget) {
-        const ok = await widgets.choose(e, value, key, norm).catch(() => false);
+        let ok = await widgets.choose(e, value, key, norm, resolve).catch(() => false);
+        if (
+          !ok &&
+          region?.index &&
+          !e.isConnected &&
+          (await locateRegion(f, resolve, value)) &&
+          !existing(r)
+        ) {
+          ok = await widgets.choose(r.e, value, key, norm, resolve).catch(() => false);
+        }
         if (!ok) {
           row.reason = '未确认选项，请在网页手动选择';
           continue;
@@ -603,17 +721,7 @@
         customCount++;
         row.reason = item.title + ' · 在网页修改';
       } else {
-        const makePlan = () => plan(r, value, key);
-        let proposal = makePlan();
-        if (region?.index && proposal.error && e.tagName === 'SELECT') {
-          await widgets.waitFor(() => !makePlan().error, 1100);
-          if (existing(r) || !allowed(r)) {
-            row.reason = '网页已变更，请核对';
-            continue;
-          }
-          proposal = makePlan();
-        }
-        const { next, error } = proposal;
+        const { next, error } = plan(r, value, key);
         if (error) {
           row.reason = error;
           continue;
@@ -629,7 +737,7 @@
           continue;
         }
         batch.push(change);
-        verified.push({ r, row, change, display: existing(r) });
+        verified.push({ r, row, change, display: existing(r), resolve, value });
         row.reason = item.title;
       }
       row.state = 'filled';
@@ -638,7 +746,16 @@
     }
     rows.push(...missing);
     if (verified.length) await new Promise((done) => setTimeout(done, 90));
-    for (const { r, row, change, display } of verified) {
+    for (const { r, row, change, display, resolve, value } of verified) {
+      if (resolve && !r.e.isConnected) {
+        change.edited = true;
+        const live = resolve();
+        if (live && sameRegion(existing(regionControl(live)), value)) {
+          row.reason += ' · 在网页修改';
+          customCount++;
+          continue;
+        }
+      }
       if (!r.e.isConnected || current(r) !== change.next || existing(r) !== display) {
         change.edited = true;
         row.state = 'skip';
@@ -681,5 +798,44 @@
     );
     return result();
   }
-  globalThis.resumePilot = (action, arg) => ({ scan, undo, manual, status: result })[action](arg);
+  // 只输出固定分类和状态，不序列化页面文字、地址、节点标识、输入值或用户的自定义字段。
+  function diagnose({ entries, groups }) {
+    const fields = [];
+    for (const e of controls(document)) {
+      const host = widgets.host(e);
+      if (!host && e.tagName !== 'SELECT' && !e.readOnly) continue;
+      const r = regionControl(e);
+      if (!allowed(r)) continue;
+      const region = regionInfo(e);
+      const labels = names(e, false);
+      if (region) labels.unshift(region.name);
+      const ctx = sectionOf(e, groups);
+      if (ctx.k === 'other' || thirdParty.test(labels.join(' '))) continue;
+      const entry = findEntry(labels, ctx, entries, e);
+      const type =
+        e.tagName === 'SELECT'
+          ? '原生下拉'
+          : host?.matches('.ant-select,.ant-select-selection')
+            ? 'Ant Design'
+            : host?.matches('.rc-select,.rc-select-selection')
+              ? 'RC Select'
+              : host?.matches('.el-select')
+                ? 'Element'
+                : host
+                  ? '组合框'
+                  : '只读输入框';
+      fields.push({
+        field: entry?.k === 'base' ? entry.title : '其他',
+        level: region ? ['省', '市', '区县'][region.index] : '',
+        type,
+        private: !!entry?.sensitive,
+        state: inactive(e) ? '未启用' : existing(r) ? '已有内容' : '空白',
+        linked: !!(
+          e.matches('[aria-controls],[aria-owns]') || host?.querySelector('[aria-controls],[aria-owns]')
+        ),
+      });
+    }
+    return { site: /(^|\.)hotjob\.cn$/i.test(location.hostname) ? 'Hotjob' : '通用', fields };
+  }
+  globalThis.resumePilot = (action, arg) => ({ scan, undo, manual, diagnose, status: result })[action](arg);
 })();
