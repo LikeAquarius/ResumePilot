@@ -1,6 +1,7 @@
 // 在扩展的隔离环境中运行。页面只接收最终写入的值。
 (() => {
   if (globalThis.resumePilot) return;
+  const widgets = globalThis.resumeControls;
   const norm = (s) =>
     String(s ?? '')
       .toLowerCase()
@@ -14,7 +15,12 @@
   const identity = /身份证|证件号|证件类型|idcard|idnumber|documentnumber/i;
   const thirdParty =
     /紧急|推荐人|父亲|母亲|家属|联系人姓名|证明人|监护人|亲属|家庭成员|emergency|reference|guardian/i;
-  const selectors = 'input,select,textarea';
+  const selectors =
+    'input,select,textarea,[role=combobox]:not(input,select,textarea,button):not(:has(input,select,textarea))';
+  const fieldBox =
+    '.form-item,.form-group,.field,.ant-form-item,.el-form-item,.formItem,.form-row,.form-group-item,[data-field]';
+  const captionSelector =
+    ':scope > legend,:scope > .label,:scope > .form-label,:scope > label,:scope > .ant-form-item-label,:scope > .el-form-item__label,:scope > .form-item-label';
   const heading = 'legend,h1,h2,h3,h4,h5,h6,[role=heading],.section-title,.form-title';
   let records = [],
     rows = [],
@@ -25,9 +31,10 @@
   const shown = (e) =>
     e.isConnected &&
     !e.closest('[hidden],[inert],[aria-hidden=true]') &&
-    e.getClientRects().length > 0 &&
-    getComputedStyle(e).visibility === 'visible' &&
-    getComputedStyle(e).opacity !== '0';
+    ((widgets.visible(e) && getComputedStyle(e).opacity !== '0') ||
+      (e.matches('input[role=combobox]:not([type=hidden])') &&
+        widgets.host(e) !== e &&
+        widgets.visible(widgets.host(e))));
   const selectable = (e) =>
     !e.matches(':disabled,[readonly],[aria-disabled=true],[aria-readonly=true]') && shown(e);
   function label(e) {
@@ -41,12 +48,16 @@
       .map((id) => label(document.getElementById(id)))
       .join(' ')
       .trim();
-    const near = e.closest('[role=radiogroup],fieldset,.form-item,.form-group,.field');
-    const outer =
-      near?.getAttribute('aria-label') ||
-      label(near?.querySelector(':scope > legend,:scope > .label,:scope > .form-label'));
+    const near = e.closest('[role=radiogroup],fieldset,' + fieldBox);
+    const outer = near?.getAttribute('aria-label') || label(near?.querySelector(captionSelector));
     const prev = e.previousElementSibling;
     const linked = label(e.labels?.[0]);
+    const picker = widgets.host(e);
+    const pickerHint = labelText(
+      picker?.querySelector(
+        '.ant-select-selection-placeholder,.ant-select-selection__placeholder,.rc-select-selection-placeholder,.el-select__placeholder'
+      )
+    );
     const inline =
       e.parentElement?.querySelectorAll(selectors).length === 1
         ? label(e.parentElement.querySelector(':scope > label,:scope > .label,:scope > .form-label'))
@@ -60,7 +71,11 @@
           !radio && prev?.matches('label,span,th,.label') && !prev.querySelector(selectors)
             ? label(prev)
             : '',
+          !radio && !linked && near?.matches(fieldBox) && near.querySelectorAll(selectors).length === 1
+            ? outer
+            : '',
           !radio ? e.placeholder : '',
+          !radio ? pickerHint : '',
           !radio && !linked ? outer : '',
           e.name,
           e.id,
@@ -127,7 +142,8 @@
           )
       ) &&
       !denied.test(names(r.e, r.radio).join(' ')) &&
-      !/^(password|file|hidden|submit|reset|button|image|range|color)$/i.test(kind(r.e))
+      !/^(password|file|hidden|submit|reset|button|image|range|color)$/i.test(kind(r.e)) &&
+      !r.e.closest('a,button,[contenteditable=true]')
     );
   }
   function plan(r, value, key) {
@@ -138,12 +154,7 @@
       const options = items.filter(
         (o) => !o.matches(':disabled') && (r.radio ? selectable(o) : o.value !== '')
       );
-      const caption = (o) => norm(r.radio ? optionName(o) : o.text);
-      let matched = options.filter((o) => caption(o) === norm(value));
-      if (!matched.length && key === 'idType') {
-        const aliases = ['身份证', '居民身份证', '中华人民共和国居民身份证'];
-        if (aliases.includes(norm(value))) matched = options.filter((o) => aliases.includes(caption(o)));
-      }
+      const matched = widgets.matching(options, (o) => (r.radio ? optionName(o) : o.text), value, key, norm);
       const found = matched.length ? matched : options.filter((o) => norm(o.value) === norm(value));
       return found.length === 1
         ? { next: r.radio ? found[0] : found[0].index }
@@ -215,47 +226,174 @@
       message: '已撤销 ' + restored + ' 项' + (skipped ? '，保留已变更或不可用的 ' + skipped + ' 项' : ''),
     };
   }
-  function findEntry(labels, ctx, entries) {
+  // 先屏蔽不相关问题。可见名称、分组、控件类型和其他标记共同评分，冲突时不猜。
+  function findEntry(labels, ctx, entries, e) {
     if (
       ctx.k === 'other' ||
       thirdParty.test(labels.join(' ')) ||
       /编号|工号|学号|备用|备选|其他电话|其他邮箱|第二邮箱/.test(labels[0] || '')
     )
       return null;
-    for (const hint of labels) {
-      const text = norm(hint);
-      if (!text) continue;
-      const hits = entries.filter(
-        (a) => (a.i === 0 || a.k === 'custom') && a.names.some((n) => norm(n) === text)
-      );
-      // 明确写出的中文问题优先于控件的技术名称，防止把同一份资料填入不同问题。
-      if (!hits.length) {
-        if (
-          /[\u3400-\u9fff]|[a-z]\s+[a-z]/i.test(hint) &&
-          !/^(请选择|请输入|请填写|请提供|please enter|please select)$/i.test(hint.trim())
+    const hints = labels.map(norm).filter(Boolean);
+    const candidates = [];
+    for (const item of entries) {
+      if (item.i && item.k !== 'custom') continue;
+      const names = item.names.map(norm);
+      const i = hints.findIndex((t) => names.includes(t));
+      if (i < 0) continue;
+      if (
+        i > 0 &&
+        labels.some(
+          (s, j) =>
+            j < i &&
+            norm(s) &&
+            /[\u3400-\u9fff]|[a-z]\s+[a-z]/i.test(s) &&
+            !/^please (enter|select)$/i.test(s)
         )
-          return null;
+      )
         continue;
-      }
-      const inGroup = hits.filter((a) => a.k === ctx.k);
-      const candidates = inGroup.length ? inGroup : hits;
-      if (candidates.length !== 1) return null;
-      const m = candidates[0];
-      if (ctx.k && ctx.k !== m.k && m.k !== 'custom' && !(ctx.k === 'base' && m.k === 'education'))
-        return null;
-      return m;
+      if (ctx.k && ctx.k !== item.k && item.k !== 'custom' && !(ctx.k === 'base' && item.k === 'education'))
+        continue;
+      if (item.sensitive && (i !== 0 || !norm(labels[0]))) continue;
+      const evidence = hints.filter((h) => names.includes(h)).length;
+      let score = (i === 0 ? 90 : 76) + (ctx.k === item.k ? 15 : 0) + Math.min(12, (evidence - 1) * 6);
+      if (
+        (e.type === 'email' && item.key === 'email') ||
+        (e.type === 'tel' && item.key === 'phone') ||
+        (e.type === 'url' && item.key === 'website')
+      )
+        score += 8;
+      if (
+        (e.type === 'email' && item.key !== 'email') ||
+        (e.type === 'tel' && !['phone', 'idNumber', 'value'].includes(item.key))
+      )
+        continue;
+      if (
+        i > 0 &&
+        /^[a-z0-9_-]+$/i.test(labels[0]) &&
+        !entries.some((a) => a.names.some((n) => norm(n) === hints[0]))
+      )
+        score += 6;
+      candidates.push({ ...item, score });
     }
-    return null;
+    candidates.sort((a, b) => b.score - a.score);
+    if (!candidates.length) return null;
+    const [best, other] = candidates;
+    if (other && best.score - other.score < 10) return null;
+    return { ...best, uncertain: best.score < 82 };
   }
-  function scan({ entries, groups }) {
-    records = [];
-    rows = [];
-    const counters = {},
-      seen = new Set(),
-      batch = [];
+  function existing(r) {
+    return r.widget ? widgets.selection(r.e) : describe(r, current(r));
+  }
+  // 先读完同组全部记录，再用已有校名、单位、项目名等定位。先预留匹配记录，再分配空白组。
+  function bindGroups(fields, groups, entries) {
+    const grouped = new Map();
+    for (const f of fields) {
+      const m = f.match;
+      f.item = m;
+      if (!m || !groups[m.k]) continue;
+      const key = m.k + (f.ctx.k === 'base' ? '.base' : '');
+      if (!grouped.has(key)) grouped.set(key, []);
+      const list = grouped.get(key);
+      let part = list.at(-1);
+      if (!part || part.used.has(m.key) || f.ctx.block !== part.block) {
+        part = { block: f.ctx.block, used: new Set(), fields: [] };
+        list.push(part);
+      }
+      part.used.add(m.key);
+      part.fields.push(f);
+    }
+    const missing = [];
+    for (const parts of grouped.values()) {
+      const k = parts[0].fields[0].match.k,
+        g = groups[k];
+      const choices = Array.from({ length: g.count }, (_, i) => i);
+      const get = (i, key) => entries.find((a) => a.k === k && a.i === i && a.key === key);
+      const claimed = new Set();
+      for (const part of parts) {
+        const anchors = part.fields.filter(
+          (f) => [g.primary, 'start', 'end', 'date'].includes(f.match.key) && existing(f.r)
+        );
+        if (!anchors.length) continue;
+        const hits = choices.filter((i) =>
+          anchors.every((f) => {
+            const key = f.match.key,
+              src = get(i, key)?.value,
+              now = existing(f.r);
+            if (!src) return false;
+            if (key !== g.primary)
+              return (
+                /^\d{4}[-./年]\d{1,2}/.test(now) &&
+                now
+                  .replace(/[.\/年]/g, '-')
+                  .replace(/-(\d)(?!\d)/, '-0$1')
+                  .slice(0, 7) === src.slice(0, 7)
+              );
+            return norm(src) === norm(now);
+          })
+        );
+        if (hits.length !== 1 || claimed.has(hits[0])) part.blocked = true;
+        else {
+          part.index = hits[0];
+          claimed.add(part.index);
+        }
+      }
+      for (const part of parts) {
+        if (!part.blocked && part.index === undefined) {
+          if (parts.some((x) => x.blocked) && choices.length > 1) part.blocked = true;
+          else part.index = choices.find((i) => !claimed.has(i));
+        }
+        if (part.index !== undefined) claimed.add(part.index);
+        for (const f of part.fields) {
+          f.item = get(part.index, f.match.key);
+          if (part.blocked) f.blocked = '已有经历无法唯一对应，请核对该组';
+          f.row.label =
+            g.title + (part.index === undefined ? '' : ' ' + (part.index + 1)) + ' · ' + f.row.label;
+        }
+      }
+      if (g.count > parts.length && parts[0].fields[0].ctx.k !== 'base')
+        missing.push({
+          label: g.title,
+          state: 'skip',
+          reason: '还有 ' + (g.count - parts.length) + ' 段，请在网页新增分组后再填充',
+        });
+    }
+    return missing;
+  }
+  function regionInfo(e) {
+    let box = e.parentElement,
+      name = '';
+    const address = /^(现居城市|现居地|现居住地|居住城市|户籍|户籍地|户籍所在地|户口所在地|籍贯)$/;
+    for (let depth = 0; depth < 8 && box && box !== document.body; depth++, box = box.parentElement) {
+      name = box.getAttribute('aria-label') || label(box.querySelector(captionSelector));
+      if (
+        !name &&
+        box.firstElementChild &&
+        !box.firstElementChild.contains(e) &&
+        !box.firstElementChild.querySelector(selectors)
+      )
+        name = labelText(box.firstElementChild);
+      if (address.test(norm(name))) break;
+      if (box.matches(fieldBox) && name) return;
+    }
+    if (!box || box === document.body || !address.test(norm(name))) return;
+    const inputs = [...box.querySelectorAll(selectors)].filter(
+      (x) =>
+        shown(x) &&
+        !x.matches('input[type=hidden]') &&
+        (x.tagName === 'SELECT' || widgets.host(x) || x.readOnly)
+    );
+    const index = inputs.indexOf(e);
+    if (index < 0 || inputs.length < 2 || inputs.length > 3) return;
+    if ([...box.querySelectorAll(selectors)].some((n) => shown(n) && !inputs.includes(n))) return;
+    return { box, index, name };
+  }
+  function inspect(entries, groups) {
+    const fields = [],
+      seen = new Set();
     const all = [...document.querySelectorAll(selectors)];
     for (const e of all) {
-      if (seen.has(e) || !shown(e) || /^(hidden|submit|reset|button|image|range|color)$/.test(kind(e)))
+      if (seen.has(e) || !shown(e) || /^(hidden|submit|reset|button|image|range|color)$/i.test(kind(e)))
         continue;
       const radio = e.type === 'radio';
       const nodes =
@@ -263,11 +401,43 @@
           ? all.filter((n) => n.type === 'radio' && n.name === e.name && n.form === e.form)
           : [e];
       nodes.forEach((n) => seen.add(n));
+      const region = regionInfo(e);
       const labels = names(e, radio);
-      const r = { e, nodes, radio, id: ++sequence };
+      if (region) labels.unshift(region.name);
+      const ctx = sectionOf(e, groups);
+      const match = findEntry(labels, ctx, entries, e);
+      const widget =
+        !!widgets.host(e) ||
+        !!(
+          e.readOnly &&
+          match &&
+          [
+            'start',
+            'end',
+            'birth',
+            'graduationDay',
+            'date',
+            'idType',
+            'politics',
+            'marital',
+            'nationality',
+            'ethnicity',
+            'degree',
+            'diploma',
+            'gender',
+            'city',
+            'origin',
+            'hukou',
+            'school',
+            'major',
+          ].includes(match.key)
+        );
+      const r = { e, nodes, radio, widget, id: ++sequence };
       const row = {
         id: r.id,
-        label: labels[0]?.slice(0, 54) || '未命名字段',
+        label:
+          (labels[0]?.slice(0, 54) || '未命名字段') +
+          (region ? ' · ' + ['省', '市', '区县'][region.index] : ''),
         state: 'skip',
         reason: '未找到明确匹配',
         required: e.required || e.getAttribute('aria-required') === 'true',
@@ -277,42 +447,72 @@
         row.reason = '受保护，已跳过';
         continue;
       }
+      fields.push({ r, row, ctx, match, labels, region });
+    }
+    return fields;
+  }
+  let busy = false;
+  async function scan({ entries, groups }) {
+    if (busy) return { ...result(), message: '正在填写，请稍候' };
+    busy = true;
+    try {
+      return await execute(entries, groups);
+    } finally {
+      busy = false;
+    }
+  }
+  async function execute(entries, groups) {
+    records = [];
+    rows = [];
+    const fields = inspect(entries, groups);
+    const missing = bindGroups(fields, groups, entries);
+    const batch = [],
+      regions = new Map(),
+      verified = [];
+    let customCount = 0;
+    for (const f of fields) {
+      const { r, row, labels, region, match } = f;
+      const e = r.e;
+      let item = f.item;
+      if (f.blocked) {
+        row.reason = f.blocked;
+        continue;
+      }
+      if (!allowed(r)) {
+        row.reason = '控件已变化，请重新扫描';
+        continue;
+      }
+      if (region) {
+        if (!region.index) regions.set(region.box, { next: 0 });
+        if (regions.get(region.box)?.next !== region.index) {
+          row.reason = '请先核对上一级地区';
+          continue;
+        }
+        if (region.index) await widgets.waitFor(() => !e.matches(':disabled,[aria-disabled=true]'), 600);
+      }
       if (
-        !selectable(e) ||
         e.multiple ||
-        ![
-          'text',
-          'tel',
-          'email',
-          'url',
-          'number',
-          'month',
-          'date',
-          'checkbox',
-          'radio',
-          'select-one',
-          'textarea',
-        ].includes(e.type)
+        e.matches(':disabled,[aria-disabled=true]') ||
+        (!r.widget &&
+          (!selectable(e) ||
+            ![
+              'text',
+              'tel',
+              'email',
+              'url',
+              'number',
+              'month',
+              'date',
+              'checkbox',
+              'radio',
+              'select-one',
+              'textarea',
+            ].includes(e.type)))
       ) {
         row.reason = '只读或暂不支持';
         continue;
       }
-      const ctx = sectionOf(e, groups);
-      const match = findEntry(labels, ctx, entries);
-      let item = match;
-      if (match && groups[match.k]) {
-        const counter = (counters[match.k] ??= { index: 0, used: new Set(), block: ctx.block });
-        if (counter.used.has(match.key) || (ctx.block && counter.block && ctx.block !== counter.block)) {
-          counter.index++;
-          counter.used.clear();
-        }
-        counter.block = ctx.block;
-        counter.used.add(match.key);
-        item = entries.find((a) => a.k === match.k && a.i === counter.index && a.key === match.key);
-        row.label = groups[match.k].title + ' ' + (counter.index + 1) + ' · ' + row.label;
-      }
-      const documentField = identity.test(labels.map(norm).join(' '));
-      if (documentField && !['idType', 'idNumber'].includes(item?.key)) {
+      if (identity.test(labels.map(norm).join(' ')) && !['idNumber', 'idType'].includes(item?.key)) {
         row.reason = '证件字段需明确匹配';
         continue;
       }
@@ -323,36 +523,70 @@
         }
         if (
           !item.names.some((n) => norm(n) === norm(labels[0])) ||
-          (item.key === 'idNumber' && !['text', 'tel'].includes(e.type))
+          (item.key === 'idNumber' && (!['text', 'tel'].includes(e.type) || r.widget))
         ) {
           row.reason = '隐私字段需明确匹配';
           continue;
         }
       }
       if (item?.pending) {
-        row.reason = item.key === 'period' ? '请在校内任职中核对任职时间' : '请在基本信息中确认工作年限';
+        row.reason = item.key === 'period' ? '请核对任职时间' : '请确认工作年限';
         continue;
       }
-      if (item?.k === 'education' && item.key === 'end' && e.type === 'date') {
-        const exact = entries.find((a) => a.k === 'education' && a.i === item.i && a.key === 'graduationDay');
+      if (item?.k === 'education' && item.key === 'end' && (e.type === 'date' || r.widget)) {
+        const exact = entries.find((a) => a.k === item.k && a.i === item.i && a.key === 'graduationDay');
         if (exact?.value && (!item.value || exact.value.slice(0, 7) === item.value)) item = exact;
       }
-      row.manual = !item?.sensitive;
+      row.manual = !r.widget && !item?.sensitive && !region;
       if (row.manual) records.push(r);
       row.editable = ['text', 'textarea', 'tel', 'url', 'email', 'month', 'date', 'number'].includes(e.type);
       row.limit = e.maxLength;
       row.suggest = item?.id;
-      const before = describe(r, current(r));
+      let key = item?.key,
+        value = item?.value;
+      if (region && value) {
+        value = widgets.regionParts(value)[region.index];
+        key = 'region';
+        if (!value) {
+          row.reason = '地区信息不完整，请手动选择';
+          continue;
+        }
+      }
+      const before = existing(r);
       if (before) {
         row.state = 'kept';
         row.reason = '已保留原内容';
+        if (region && value) {
+          if (norm(before) === norm(value) || widgets.equivalent(before, value, key))
+            regions.get(region.box).next++;
+          else row.reason = '已保留原地区，下级暂停填写';
+        }
         continue;
       }
-      if (!item?.value) {
+      if (!value) {
         if (match) row.reason = '没有对应资料';
         continue;
       }
-      if (e.type === 'date' && /^\d{4}-\d{2}$/.test(item.value)) {
+      if (key === 'idNumber') {
+        const types = fields.filter((x) => x.match?.key === 'idType' && x.r.e.form === e.form);
+        if (
+          types.length &&
+          (types.length !== 1 ||
+            !types[0].item?.value ||
+            !(
+              norm(existing(types[0].r)) === norm(types[0].item.value) ||
+              widgets.equivalent(existing(types[0].r), types[0].item.value, 'idType')
+            ))
+        ) {
+          row.reason = '请先核对证件类型';
+          continue;
+        }
+      }
+      if (match.uncertain) {
+        row.reason = '匹配依据不足，请人工确认';
+        continue;
+      }
+      if (e.type === 'date' && /^\d{4}-\d{2}$/.test(value)) {
         row.reason = '仅有年月，请补充具体日期';
         continue;
       }
@@ -360,38 +594,72 @@
         row.reason = '复选框需手动确认';
         continue;
       }
-      const { next, error } = plan(r, item.value, item.key);
-      if (error) {
-        row.reason = error;
-        continue;
+      if (r.widget) {
+        const ok = await widgets.choose(e, value, key, norm).catch(() => false);
+        if (!ok) {
+          row.reason = '未确认选项，请在网页手动选择';
+          continue;
+        }
+        customCount++;
+        row.reason = item.title + ' · 在网页修改';
+      } else {
+        const makePlan = () => plan(r, value, key);
+        let proposal = makePlan();
+        if (region?.index && proposal.error && e.tagName === 'SELECT') {
+          await widgets.waitFor(() => !makePlan().error, 1100);
+          if (existing(r) || !allowed(r)) {
+            row.reason = '网页已变更，请核对';
+            continue;
+          }
+          proposal = makePlan();
+        }
+        const { next, error } = proposal;
+        if (error) {
+          row.reason = error;
+          continue;
+        }
+        if (current(r) === next) {
+          row.state = 'kept';
+          row.reason = '内容已一致';
+          continue;
+        }
+        const change = apply(r, next);
+        if (!change) {
+          row.reason = '网页未接受，请手动填写';
+          continue;
+        }
+        batch.push(change);
+        verified.push({ r, row, change, display: existing(r) });
+        row.reason = item.title;
       }
-      if (current(r) === next) {
-        row.state = 'kept';
-        row.reason = '内容已一致';
-        continue;
-      }
-      const c = apply(r, next);
-      if (!c) {
-        row.reason = '网页未接受，请手动填写';
-        continue;
-      }
-      batch.push(c);
       row.state = 'filled';
-      row.reason = item.title;
       row.manual = false;
+      if (region) regions.get(region.box).next++;
     }
-    for (const [key, c] of Object.entries(counters)) {
-      const g = groups[key],
-        missing = g.count - c.index - 1;
-      if (missing > 0)
-        rows.push({
-          label: g.title,
-          state: 'skip',
-          reason: '还有 ' + missing + ' 段，请在网页新增分组后再填充',
-        });
+    rows.push(...missing);
+    if (verified.length) await new Promise((done) => setTimeout(done, 90));
+    for (const { r, row, change, display } of verified) {
+      if (!r.e.isConnected || current(r) !== change.next || existing(r) !== display) {
+        change.edited = true;
+        row.state = 'skip';
+        row.reason = '网页重置了内容，请核对';
+      }
     }
-    commit(batch);
-    return { ...result(), message: rows.length ? '' : '未找到可见表单，请打开填写页面后重试。' };
+    const valid = batch.filter((c) => !c.edited);
+    batch.filter((c) => c.edited).forEach((c) => c.release());
+    if (customCount && !valid.length) {
+      changes.forEach((c) => c.release());
+      changes = [];
+    }
+    commit(valid);
+    return {
+      ...result(),
+      message: !rows.length
+        ? '未找到可见表单，请打开填写页面后重试。'
+        : customCount
+          ? '已选 ' + customCount + ' 个自定义控件，撤销仅恢复原生控件。'
+          : '',
+    };
   }
   function manual({ id, value, confirm }) {
     const r = records.find((a) => a.id === id);

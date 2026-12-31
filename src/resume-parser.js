@@ -37,7 +37,7 @@ const range = new RegExp(
   'i'
 );
 const month = (y, m) => y + '-' + m.padStart(2, '0');
-function valueFor(type, value) {
+export function valueFor(type, value) {
   if (type === 'month') {
     const found = value.match(atom);
     return found && found[0] === value ? month(found[1], found[2]) : null;
@@ -51,7 +51,7 @@ function valueFor(type, value) {
   }
   return value;
 }
-function known(label, section) {
+export function known(label, section) {
   const options = names.get(clean(label)) || [];
   return options.find((x) => x.k === section) || (options.length === 1 ? options[0] : null);
 }

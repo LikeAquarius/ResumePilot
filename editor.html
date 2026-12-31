@@ -67,12 +67,15 @@
           ><input type="checkbox" id="showReview" checked />导入后显示确认界面</label
         >
         <div class="source-note" id="reviewHint">关闭后只补充明确的空白项，疑似值和冲突项留待手动处理。</div>
-        <input type="file" accept=".pdf,.docx" id="resumeFile" hidden />
+        <input type="file" accept=".pdf,.docx,.xlsx" id="resumeFile" hidden />
         <button id="pickFile">
           <span data-icon="up"></span>
           <strong>选择文件或拖放到这里</strong>
-          <span>文字版 PDF、Word（.docx），最大 12 MB</span>
+          <span>PDF、Word (.docx)、Excel (.xlsx) · 最大 12 MB</span>
         </button>
+        <p class="source-note" style="margin-bottom: 14px">
+          Excel 支持字段与内容两列，或首行字段名、每行一段经历。证件号请用文本格式。
+        </p>
         <label for="pasteText">也可以粘贴简历文字</label>
         <textarea
           id="pasteText"

@@ -130,8 +130,12 @@ async function word(bytes) {
 export async function extract(file) {
   if (!file?.size) throw Error('文件为空。请选择有内容的简历。');
   if (file.size > 12 * MB) throw Error('文件超过 12 MB，请压缩或拆分后再试。');
-  if (!/\.(docx|pdf)$/i.test(file.name))
-    throw Error('支持 PDF 和 Word（.docx）。旧版 .doc 请先另存为 .docx，或粘贴文字。');
+  if (!/\.(docx|pdf|xlsx)$/i.test(file.name))
+    throw Error('支持 PDF、Word (.docx) 和 Excel (.xlsx)。旧版 .doc、.xls 请先另存为新格式或粘贴文字。');
+  if (/\.xlsx$/i.test(file.name)) {
+    const { readExcel } = await import('./excel.js');
+    return readExcel(new Uint8Array(await file.arrayBuffer()));
+  }
   const isPDF = /\.pdf$/i.test(file.name);
   let result;
   try {

@@ -4,7 +4,7 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 const dev = JSON.parse(read('manifest.json')).name === 'ResumePilot_test';
-const inline = ['data', 'ui', 'engine', 'popup']
+const inline = ['data', 'ui', 'controls', 'engine', 'popup']
   .map((file) =>
     read('src/' + file + '.js')
       .replace(/^import .*;$/gm, '')
