@@ -1,0 +1,157 @@
+import { read, compile, blank } from './data.js';
+import { $, el, icon, ask } from './ui.js';
+
+const demo = document.body.classList.contains('demo');
+const profile = blank();
+if (demo) {
+  Object.assign(profile.base, {
+    name: '林知夏',
+    gender: '女',
+    phone: '13800000000',
+    email: 'lin@example.com',
+    city: '深圳',
+    birth: '2001-04-18',
+    intro: '喜欢从电路设计到调试验证的完整过程。',
+  });
+  profile.custom.push({ name: '作品集', aliases: '个人作品链接', value: 'https://example.com/projects' });
+  profile.project.push(
+    { name: '可调数字电源', role: '硬件设计', detail: '搭建测试电路，记录负载变化下的输出电压。' },
+    { name: '温度记录仪' }
+  );
+  $('demo').hidden = true;
+  $('badge').textContent = '虚构资料';
+}
+let data, items, tabId;
+if (!demo) {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  tabId = tab?.id;
+}
+async function refresh() {
+  const resume = demo ? profile : await read();
+  data = compile(resume);
+  items = data.entries.filter((a) => a.value);
+  $('person').textContent = resume.base.name || '我的简历';
+  $('avatar').replaceChildren(resume.base.name?.trim()[0] || icon('base'));
+  $('count').textContent = items.length ? '可填 ' + items.length + ' 项资料' : '尚未添加资料';
+}
+function message(text = '', error = false) {
+  $('notice').textContent = text;
+  $('notice').classList.toggle('error', error);
+}
+async function run(action, arg) {
+  if (demo) return globalThis.resumePilot(action, arg);
+  const target = { tabId };
+  if (action === 'scan') {
+    // 兼容此前从仓库根目录加载的扩展，以及独立安装的正式版。
+    const engine = decodeURIComponent(new URL('src/engine.js', location.href).pathname.slice(1));
+    await chrome.scripting.executeScript({ target, files: [engine] });
+  }
+  const [output] = await chrome.scripting.executeScript({
+    target,
+    func: (op, payload) => globalThis.resumePilot?.(op, payload),
+    args: [action, arg ?? null],
+  });
+  if (!output?.result && action !== 'status') throw Error('page changed');
+  return output?.result;
+}
+function safe(handler) {
+  return async () => {
+    try {
+      await handler();
+    } catch {
+      message('此页无法操作。请打开普通招聘网页，或刷新页面后再试。', true);
+    }
+  };
+}
+async function choose(row, value) {
+  const preview = await run('manual', { id: row.id, value });
+  if (preview.error) return message(preview.error, true);
+  if (
+    !(await ask(
+      row.label,
+      '原内容：' + (preview.before || '空') + '\n新内容：' + preview.after,
+      preview.before ? '确认替换' : '确认填入'
+    ))
+  )
+    return;
+  const reply = await run('manual', { id: row.id, value, confirm: preview.before });
+  if (reply.error) return message(reply.error, true);
+  show(reply);
+}
+function renderRows(rows) {
+  const list = $('results');
+  list.replaceChildren();
+  for (const row of rows) {
+    const line = el('div', 'row'),
+      info = el('div');
+    info.append(el('strong', '', row.label), el('p', '', row.reason));
+    line.append(info);
+    list.append(line);
+    if (!row.manual || !items.length) continue;
+    const action = el('button', '', row.state === 'kept' ? '替换' : '指定');
+    line.append(action);
+    action.onclick = () => {
+      const existing = line.nextElementSibling;
+      if (existing?.classList.contains('choose')) return existing.remove();
+      const box = el('div', 'choose'),
+        select = el('select'),
+        btn = el('button', 'primary', '预览');
+      select.setAttribute('aria-label', '选择资料项');
+      select.append(new Option('选择简历资料', ''));
+      for (const item of items)
+        select.append(new Option(item.title, item.id, false, item.id === row.suggest));
+      btn.onclick = safe(async () => {
+        const chosen = items.find((a) => a.id === select.value);
+        if (chosen) await choose(row, chosen.value);
+        else message('请先选择一项资料。', true);
+      });
+      box.append(select, btn);
+      line.after(box);
+      box.scrollIntoView({ block: 'nearest' });
+    };
+  }
+  if (!rows.length) list.append(el('p', '', '没有此类字段'));
+}
+function show(report) {
+  const { rows, undo } = report;
+  message(report.message);
+  $('undo').disabled = !undo;
+  $('report').hidden = !rows.length;
+  $('tabs').replaceChildren();
+  for (const [key, title] of [
+    ['filled', '已填充'],
+    ['kept', '已保留'],
+    ['skip', '需处理'],
+  ]) {
+    const entries = rows.filter((row) => row.state === key);
+    const tab = el('button', '', title + ' ' + entries.length);
+    $('tabs').append(tab);
+    tab.onclick = () => {
+      for (const b of $('tabs').children) b.setAttribute('aria-pressed', String(b === tab));
+      renderRows(entries);
+    };
+  }
+  const index = ['filled', 'kept', 'skip'].findIndex((k) => rows.some((row) => row.state === k));
+  if (index !== -1) $('tabs').children[index].click();
+}
+$('fill').onclick = safe(async () => {
+  $('fill').disabled = true;
+  try {
+    await refresh();
+    if (!items.length) return message('请先打开「管理简历」，填写并保存资料。', true);
+    show(await run('scan', data));
+  } finally {
+    $('fill').disabled = false;
+  }
+});
+$('undo').onclick = safe(async () => show(await run('undo')));
+await refresh();
+if (!items.length) message('从「管理简历」开始，或先用虚构资料试填。');
+if (!demo) {
+  try {
+    const previous = await run('status');
+    if (previous?.rows.length || previous?.undo) show(previous);
+  } catch {
+    /* 受限页面在用户点击时提示。 */
+  }
+}

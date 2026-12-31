@@ -1,13 +1,22 @@
 {
   "manifest_version": 3,
-  "name": "ResumePilot · 简历领航员",
+  "name": "正式版",
   "version": "1.0.0",
-  "description": "在本机管理简历，按需填充网申表单，保留已有内容，支持逐项替换与撤销。",
-  "permissions": ["activeTab", "scripting", "storage"],
-  "icons": { "16": "assets/16.png", "32": "assets/32.png", "48": "assets/48.png", "128": "assets/128.png" },
-  "action": {
-    "default_title": "ResumePilot · 填写简历",
-    "default_popup": "popup.html"
+  "description": "ResumePilot 正式版。管理本地简历，按需填充网申表单，保留已有内容，支持替换与撤销。",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "icons": {
+    "16": "正式版/assets/16.png",
+    "32": "正式版/assets/32.png",
+    "48": "正式版/assets/48.png",
+    "128": "正式版/assets/128.png"
   },
-  "options_page": "editor.html"
+  "action": {
+    "default_title": "ResumePilot · 正式版",
+    "default_popup": "正式版/popup.html"
+  },
+  "options_page": "正式版/editor.html"
 }

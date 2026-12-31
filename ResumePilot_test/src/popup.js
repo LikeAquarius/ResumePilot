@@ -41,7 +41,11 @@ function message(text = '', error = false) {
 async function run(action, arg) {
   if (demo) return globalThis.resumePilot(action, arg);
   const target = { tabId };
-  if (action === 'scan') await chrome.scripting.executeScript({ target, files: ['src/engine.js'] });
+  if (action === 'scan') {
+    // 兼容此前从仓库根目录加载的扩展，以及独立安装的正式版。
+    const engine = decodeURIComponent(new URL('src/engine.js', location.href).pathname.slice(1));
+    await chrome.scripting.executeScript({ target, files: [engine] });
+  }
   const [output] = await chrome.scripting.executeScript({
     target,
     func: (op, payload) => globalThis.resumePilot?.(op, payload),

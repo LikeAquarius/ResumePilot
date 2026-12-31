@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
-const read = file => fs.readFileSync(path.join(root,file),'utf8');
+const read = file => fs.readFileSync(path.join(root,'ResumePilot_test',file),'utf8');
 const inline = ['data','ui','engine','popup'].map(file => read('src/'+file+'.js')
   .replace(/^import .*;$/gm,'').replace(/^export /gm,'')).join('\n;\n');
 const html = read('demo.html')
@@ -13,4 +13,4 @@ const html = read('demo.html')
   .replace('</body>',()=>'<script type="module">\n'+inline+'\n</script></body>');
 const release=path.join(root,'release');
 fs.mkdirSync(release,{recursive:true});
-fs.writeFileSync(path.join(release,'试填示例.html'),html);
+fs.writeFileSync(path.join(release,'ResumePilot_test-试填示例.html'),html);

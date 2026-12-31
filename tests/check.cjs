@@ -5,7 +5,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
-const root = path.resolve(__dirname, '..');
+const variant = process.argv[2] || 'ResumePilot_test';
+if (!['ResumePilot_test', '正式版', 'legacy'].includes(variant)) throw Error('请指定 ResumePilot_test、正式版或 legacy');
+const root = path.resolve(__dirname, '..', variant === 'legacy' ? '.' : variant);
+const original = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+assert.equal(original.name, variant === 'ResumePilot_test' ? variant : '正式版');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'rp-test-'));
 const profile = path.join(temp, 'profile');
 const testBuild = path.join(temp, 'extension');
@@ -36,12 +40,12 @@ async function start(dir) {
   browser.setDefaultTimeout(5500);
   const page = await browser.newPage();
   await page.goto('chrome://extensions');
-  const item = page.locator('extensions-item').filter({ hasText: 'ResumePilot' }).first();
-  const base = 'chrome-extension://' + (await item.getAttribute('id')) + '/';
+  const item = page.locator('extensions-item').filter({ hasText: original.name }).first();
+  const base = 'chrome-extension://' + (await item.getAttribute('id')) + '/' + path.posix.dirname(original.action.default_popup) + '/';
   return { page, base };
 }
 async function run() {
-  const original = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+  console.log('测试目标', variant);
   assert.deepEqual(original.permissions, ['activeTab', 'scripting', 'storage']);
   assert(!original.host_permissions);
   let { page, base } = await start(root);
@@ -111,7 +115,7 @@ async function run() {
 
   // 无头浏览器无法点击工具栏。只给临时副本授予测试页面权限，发布版保持 activeTab。
   fs.mkdirSync(testBuild);
-  for (const name of ['src', 'assets', 'editor.html', 'popup.html', 'demo.html']) {
+  for (const name of (variant === 'legacy' ? ['正式版'] : ['src', 'assets', 'editor.html', 'popup.html', 'demo.html'])) {
     fs.cpSync(path.join(root, name), path.join(testBuild, name), { recursive: true });
   }
   fs.writeFileSync(
