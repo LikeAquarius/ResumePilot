@@ -222,7 +222,15 @@
       const hits = entries.filter(
         (a) => (a.i === 0 || a.k === 'custom') && a.names.some((n) => norm(n) === text)
       );
-      if (!hits.length) continue;
+      // 明确写出的中文问题优先于控件的技术名称，防止把同一份资料填入不同问题。
+      if (!hits.length) {
+        if (
+          /[\u3400-\u9fff]|[a-z]\s+[a-z]/i.test(hint) &&
+          !/^(请选择|请输入|请填写|请提供|please enter|please select)$/i.test(hint.trim())
+        )
+          return null;
+        continue;
+      }
       const inGroup = hits.filter((a) => a.k === ctx.k);
       const candidates = inGroup.length ? inGroup : hits;
       if (candidates.length !== 1) return null;
@@ -256,6 +264,7 @@
         label: labels[0]?.slice(0, 54) || '未命名字段',
         state: 'skip',
         reason: '未找到明确匹配',
+        required: e.required || e.getAttribute('aria-required') === 'true',
       };
       rows.push(row);
       if (!allowed(r)) {
@@ -298,6 +307,8 @@
       }
       records.push(r);
       row.manual = true;
+      row.editable = ['text', 'textarea', 'tel', 'url', 'email', 'month', 'date', 'number'].includes(e.type);
+      row.limit = e.maxLength;
       row.suggest = item?.id;
       const before = describe(r, current(r));
       if (before) {

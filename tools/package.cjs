@@ -31,7 +31,25 @@ const files = [
     (x) => 'src/' + x
   ),
 ];
-const tree = git('ls-tree', '-r', '--name-only', commit, '--', 'src', 'assets').toString().trim().split('\n');
+const tree = git('ls-tree', '-r', '--name-only', commit, '--', 'src', 'assets', 'vendor')
+  .toString()
+  .trim()
+  .split('\n');
+if (tree.includes('src/import-ui.js')) {
+  files.push(
+    'src/import-ui.js',
+    'src/import.css',
+    'src/resume-parser.js',
+    'src/documents.js',
+    'vendor/pdf.min.mjs',
+    'vendor/pdf.worker.min.mjs',
+    'vendor/fflate.mjs',
+    'vendor/LICENSE-fflate.txt',
+    'vendor/LICENSE-pdfjs.txt',
+    'vendor/cmaps/LICENSE',
+    ...tree.filter((file) => /^vendor\/cmaps\/[a-zA-Z0-9_-]+\.bcmap$/.test(file))
+  );
+}
 for (const file of tree) if (!files.includes(file)) throw Error('检查新增文件后更新打包清单：' + file);
 const zip = git('-c', 'core.autocrlf=false', 'archive', '--format=zip', commit, '--', ...files);
 const sha = createHash('sha256').update(zip).digest('hex');

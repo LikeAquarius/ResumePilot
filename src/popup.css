@@ -138,9 +138,20 @@
   padding: 6px 0 12px;
   display: flex;
   gap: 6px;
+  flex-wrap: wrap;
 }
 .choose select {
+  flex: 1;
+  width: 0;
   padding: 6px;
+}
+.choose textarea {
+  min-height: 55px;
+  padding: 6px 8px;
+  resize: vertical;
+}
+.choose small {
+  color: var(--muted);
 }
 .choose button {
   padding: 4px 10px;

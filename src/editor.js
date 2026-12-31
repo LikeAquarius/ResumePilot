@@ -1,10 +1,51 @@
 import { keys, schema, read } from './data.js';
 import { $, el, icon, ask } from './ui.js';
+import { setupImport } from './import-ui.js';
 
 let saved = await read(),
   data = structuredClone(saved),
   section = 'base',
   dirty = false;
+let importPending = false;
+const backupKey = 'beforeLastImport';
+// 浏览器存储返回对象时可能重排属性，只有字段值或数组顺序变化才算其他窗口修改。
+function sameData(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b))
+    return false;
+  return (
+    Object.keys(a).length === Object.keys(b).length &&
+    Object.keys(a).every((key) => Object.hasOwn(b, key) && sameData(a[key], b[key]))
+  );
+}
+const restore = $('restoreImport');
+restore.hidden = !(await chrome.storage.local.get(backupKey))[backupKey];
+setupImport(
+  () => data,
+  (draft, count) => {
+    data = draft;
+    importPending = true;
+    section = 'base';
+    changed();
+    status('已加入 ' + count + ' 项，请核对后保存', true);
+    render();
+    window.scrollTo(0, 0);
+  }
+);
+restore.onclick = async () => {
+  if (
+    !(await ask('载入上次导入前的简历？', '这会替换当前草稿。核对后保存才会生效，也可取消修改。', '载入草稿'))
+  )
+    return;
+  const backup = (await chrome.storage.local.get(backupKey))[backupKey];
+  if (!backup) return status('找不到恢复记录', true);
+  data = backup;
+  section = 'base';
+  importPending = true;
+  changed();
+  render();
+  status('已载入备份，请核对后保存', true);
+};
 const hints = {
   name: '填写姓名',
   gender: '如 男、女',
@@ -165,6 +206,7 @@ $('reset').onclick = async () => {
   if (!(await ask('放弃未保存的修改？', '所有分类将恢复为上次保存的内容。', '放弃修改'))) return;
   saved = await read();
   data = structuredClone(saved);
+  importPending = false;
   clean('已恢复');
   render();
 };
@@ -178,7 +220,8 @@ $('save').onclick = async () => {
       target.querySelector(!data.custom[invalid].name?.trim() ? 'input[data-key]' : 'textarea').focus();
       return status('请补全字段名称和内容', true);
     }
-    if (JSON.stringify(await read()) !== JSON.stringify(saved)) {
+    const current = await read();
+    if (!sameData(current, saved)) {
       if (
         !(await ask(
           '其他窗口已更新资料',
@@ -193,7 +236,11 @@ $('save').onclick = async () => {
     for (const k of keys.slice(1)) {
       snapshot[k] = snapshot[k].filter((r) => schema[k].fields.some(([key]) => r[key]?.trim()));
     }
-    await chrome.storage.local.set({ resume: snapshot });
+    const patch = { resume: snapshot };
+    if (importPending) patch[backupKey] = current;
+    await chrome.storage.local.set(patch);
+    if (importPending) restore.hidden = false;
+    importPending = false;
     saved = snapshot;
     if (before !== JSON.stringify(data)) return changed();
     data = structuredClone(snapshot);
@@ -212,6 +259,7 @@ window.addEventListener('beforeunload', (e) => {
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
     e.preventDefault();
+    if (document.querySelector('dialog[open]')) return;
     $('save').click();
   }
 });

@@ -21,6 +21,7 @@ const fixture =
   '<label>姓名<input type="password"></label><label>验证码<input name="mobile"></label>' +
   '<label>紧急联系人姓名<input name="name"></label><label>手机号码<input hidden></label>' +
   '<label>编号<input id="other"></label><label>自我评价<textarea maxlength="4"></textarea></label>' +
+  '<label>主管联系方式<input type="tel" id="bossPhone" name="mobilePhone" required></label>' +
   '<fieldset><legend>项目经历</legend><label>项目名称<input id="project"></label></fieldset>' +
   '<fieldset><legend>紧急联系人</legend><label>姓名<input id="contact"></label><label>手机<input type="tel" id="relative"></label></fieldset>' +
   '<label>备用邮箱<input type="email" id="extra"></label><input autocomplete="one-time-code" name="phone">';
@@ -122,6 +123,7 @@ async function run() {
   const prefix = variant === 'legacy' ? '正式版' : '';
   const files = ['src', 'assets', 'editor.html', 'popup.html', 'demo.html'];
   if (variant === 'ResumePilot_test') files.push('tools/test-icons');
+  if (fs.existsSync(path.join(root, prefix, 'vendor'))) files.push('vendor');
   for (const name of files) {
     fs.cpSync(path.join(root, prefix, name), path.join(testBuild, prefix, name), { recursive: true });
   }
@@ -149,6 +151,7 @@ async function run() {
   assert.equal(await value('#phone'), '13800000000');
   assert.equal(await value('#email'), 'old@example.com');
   assert.equal(await value('#project'), '项目乙');
+  if (fs.existsSync(path.join(root, prefix, 'src/import-ui.js'))) assert.equal(await value('#bossPhone'), '');
   assert.equal(await value('#portfolio'), 'https://example.com');
   assert(await target.isChecked('#travel'));
   assert(!(await target.isChecked('#agree')));
@@ -212,6 +215,19 @@ async function run() {
   await target.waitForFunction(() => document.querySelector('#phone').value === '13700000000');
   assert.equal(await value('#portfolio'), '');
   console.log('通过：更新手机号、删除自定义资料后立即生效，保留已打开的申请表');
+  if (fs.existsSync(path.join(root, prefix, 'src/import-ui.js'))) {
+    await page.getByText('需处理').click();
+    await page.locator('.row').filter({ hasText: '主管联系方式' }).getByText('指定').click();
+    await page.locator('.choose textarea').fill('13900000001');
+    await page.getByText('预览').click();
+    await page.click('#accept');
+    await target.waitForFunction(() => document.querySelector('#bossPhone').value === '13900000001');
+    assert.equal(
+      await page.evaluate(async () => (await chrome.storage.local.get('resume')).resume.base.phone),
+      '13700000000'
+    );
+    console.log('通过：未知必填问题不会因控件名误填，单次答案不写回资料');
+  }
 }
 run()
   .catch((e) => {

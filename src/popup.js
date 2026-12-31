@@ -84,7 +84,10 @@ function renderRows(rows) {
   for (const row of rows) {
     const line = el('div', 'row'),
       info = el('div');
-    info.append(el('strong', '', row.label), el('p', '', row.reason));
+    info.append(
+      el('strong', '', (row.required && row.state === 'skip' ? '必填 · ' : '') + row.label),
+      el('p', '', row.reason)
+    );
     line.append(info);
     list.append(line);
     if (!row.manual || !items.length) continue;
@@ -100,12 +103,32 @@ function renderRows(rows) {
       select.append(new Option('选择简历资料', ''));
       for (const item of items)
         select.append(new Option(item.title, item.id, false, item.id === row.suggest));
+      const once = el('textarea');
+      if (row.editable) {
+        once.placeholder = '仅本次填写，不保存到简历';
+        once.setAttribute('aria-label', '本次填写内容');
+        once.value = items.find((a) => a.id === select.value)?.value || '';
+        select.onchange = () => {
+          once.value = items.find((a) => a.id === select.value)?.value || '';
+        };
+      }
       btn.onclick = safe(async () => {
         const chosen = items.find((a) => a.id === select.value);
-        if (chosen) await choose(row, chosen.value);
+        if (row.editable) {
+          const value = once.value.trim();
+          if (!value) return message('请填写本次内容或选择简历资料。', true);
+          if (row.limit >= 0 && value.length > row.limit)
+            return message('请缩短至 ' + row.limit + ' 字以内。', true);
+          await choose(row, value);
+        } else if (chosen) await choose(row, chosen.value);
         else message('请先选择一项资料。', true);
       });
       box.append(select, btn);
+      if (row.editable)
+        box.append(
+          once,
+          el('small', '', '只用于本次申请' + (row.limit >= 0 ? ' · 上限 ' + row.limit + ' 字' : ''))
+        );
       line.after(box);
       box.scrollIntoView({ block: 'nearest' });
     };
