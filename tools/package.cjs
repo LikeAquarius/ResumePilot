@@ -44,6 +44,7 @@ if (tree.includes('src/import-ui.js')) {
     'vendor/pdf.min.mjs',
     'vendor/pdf.worker.min.mjs',
     'vendor/fflate.mjs',
+    'vendor/README.md',
     'vendor/LICENSE-fflate.txt',
     'vendor/LICENSE-pdfjs.txt',
     'vendor/cmaps/LICENSE',
