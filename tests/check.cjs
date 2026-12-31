@@ -250,7 +250,7 @@ async function run() {
       [
         '<h2>基本信息</h2><label>国籍<input id="country"></label><label>户籍<input id="home"></label>',
         '<label>证件类型<select id="kind"><option value="">请选择</option><option value="01">居民身份证</option><option value="02">护照</option></select></label>',
-        '<label>证件类型<select id="ambiguous"><option value="">请选择</option><option value="01">居民身份证</option><option value="02">中华人民共和国居民身份证</option></select></label>',
+        '<form><label>证件类型<select id="ambiguous"><option value="">请选择</option><option value="01">居民身份证</option><option value="02">中华人民共和国居民身份证</option></select></label><label>证件号码<input id="ambiguousDoc"></label></form>',
         '<label>身份证号码<input id="doc"></label><label>证件号码<input id="existing" value="kept"></label>',
         '<label>工作年限<input id="years"></label><label>毕业时间<input type="date" id="grad"></label>',
         '<label>身份证后六位<input name="idNumber" id="partial"></label><label>验证码<input name="idNumber" id="code"></label>',
@@ -275,6 +275,8 @@ async function run() {
     assert.equal(await value('#home'), '示例地');
     if (documentMenu) assert.equal(await value('#kind'), '01');
     assert.equal(await value('#ambiguous'), '');
+    if (fs.existsSync(path.join(root, prefix, 'src/controls.js')))
+      assert.equal(await value('#ambiguousDoc'), '');
     assert.equal(await value('#grad'), '2032-02-29');
     assert.equal(await value('#existing'), 'kept');
     for (const key of ['years', 'partial', 'emergency', 'code']) assert.equal(await value('#' + key), '');

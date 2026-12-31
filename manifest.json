@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "正式版",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "ResumePilot 正式版。管理本地简历，按需填充网申表单，保留已有内容，支持替换与撤销。",
   "permissions": [
     "activeTab",

@@ -36,6 +36,7 @@ const tree = git('ls-tree', '-r', '--name-only', commit, '--', 'src', 'assets', 
   .trim()
   .split('\n');
 if (tree.includes('src/master.js')) files.push('src/master.js');
+for (const file of ['src/excel.js', 'src/controls.js']) if (tree.includes(file)) files.push(file);
 if (tree.includes('src/import-ui.js')) {
   files.push(
     'src/import-ui.js',

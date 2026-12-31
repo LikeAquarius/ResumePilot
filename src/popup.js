@@ -48,8 +48,10 @@ async function run(action, arg) {
   const target = { tabId };
   if (action === 'scan') {
     // 兼容此前从仓库根目录加载的扩展，以及独立安装的正式版。
-    const engine = decodeURIComponent(new URL('src/engine.js', location.href).pathname.slice(1));
-    await chrome.scripting.executeScript({ target, files: [engine] });
+    const files = ['controls', 'engine'].map((name) =>
+      decodeURIComponent(new URL('src/' + name + '.js', location.href).pathname.slice(1))
+    );
+    await chrome.scripting.executeScript({ target, files });
   }
   const [output] = await chrome.scripting.executeScript({
     target,
@@ -169,6 +171,7 @@ $('fill').onclick = safe(async () => {
     if (!demo) $('includePrivate').checked = false;
     const resume = await refresh();
     if (!items.length && !hasPrivate) return message('请先打开「管理简历」，填写并保存资料。', true);
+    message('正在匹配并核对表单，请保持页面打开…');
     show(await run('scan', compile(resume, once)));
   } finally {
     $('fill').disabled = false;

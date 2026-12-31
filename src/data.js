@@ -217,7 +217,7 @@ export function compile(data, includePrivate = false) {
     if (k === 'variants') continue;
     const s = schema[k];
     const rows = k === 'base' ? [data.base] : (data[k] || []).filter((row) => row.enabled !== false);
-    if (s.match) groups[k] = { title: s.title, match: s.match, count: rows.length };
+    if (s.match) groups[k] = { title: s.title, match: s.match, count: rows.length, primary: s.fields[0][0] };
     rows.forEach((row, i) => {
       for (const [key, label, , aliases] of s.fields) {
         const custom = k === 'custom';
