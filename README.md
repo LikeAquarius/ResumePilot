@@ -2,14 +2,16 @@
 
 第一版面向桌面版 Chrome 与 Edge。管理一份本地简历，按需填入当前网页，检查后自行提交。使用原生 JavaScript、HTML、CSS 和 Manifest V3，无需安装开发环境、服务器或 AI 服务。
 
-## 两个版本
+**[开发时间线与验收结果](docs/项目开发记录.md) · [版本管理与发布](docs/版本管理.md) · [更新日志](CHANGELOG.md) · [发行包](https://github.com/LikeAquarius/ResumePilot/releases)**
 
-| 文件夹 | 用途 | 插件名称 |
+## 两个工作目录
+
+| 本机工作目录 | 分支与用途 | 插件名称 |
 | --- | --- | --- |
-| `正式版/` | 日常投递，绿色图标 | 正式版 |
-| `ResumePilot_test/` | 修改源码、调试和试用新功能，橙色图标 | ResumePilot_test |
+| `正式版/` | `main` · 日常投递，绿色图标 | 正式版 |
+| `ResumePilot_test/` | `develop` · 编辑和调试，橙色图标 | ResumePilot_test |
 
-如果 Chrome 原来加载的是项目根目录，直接保留原扩展，在扩展管理页面点一次「重新加载」。根目录的清单与旧页面入口只指向正式版，用于保留原有扩展 ID 和本地数据。不要卸载，也不要再重复加载「正式版」子目录。换目录加载会产生另一份存储。
+本机的两个同级目录共享 Git 历史，各自检出一个分支。GitHub 在线浏览时只会显示所选分支的文件。如果 Chrome 原先加载的是两个目录的上级文件夹，请保留原扩展，在扩展管理页点「重新加载」。上级目录保留了兼容入口。不要卸载或重复加载「正式版」子目录，换目录加载会产生另一份存储。
 
 两个版本各有完整文件，编辑测试版不会自动发布到正式版。测试请用虚构资料。只有确定要发布时才更新正式版并检查根目录兼容入口。不要直接把整个仓库打包为插件。
 
@@ -17,7 +19,7 @@
 
 1. 在 Chrome 地址栏输入 `chrome://extensions/`，或在 Edge 输入 `edge://extensions/`。
 2. 开启「开发者模式」或「开发人员模式」，点击「加载已解压的扩展程序」或「加载解压缩的扩展」。
-3. 日常使用选择 `正式版` 子目录。需要同时测试时可再单独加载 `ResumePilot_test` 子目录。不要移动已加载的目录。
+3. 使用发行包时，将 ZIP 解压到固定位置，选择包含 `manifest.json` 的目录。本机从源码安装时可选择 `正式版` 工作目录。测试可单独加载 `ResumePilot_test`，不要移动已加载的目录。
 4. 在扩展菜单中固定 ResumePilot。点击图标并打开「管理简历」，也可以点击「试填示例」体验虚构资料。
 
 ## 日常使用
@@ -39,9 +41,8 @@
 
 ## 开发与验证
 
-用 VS Code 打开项目根目录。日常开发只编辑 `ResumePilot_test/` 下的插件文件。核心填充逻辑在该目录的 `src/engine.js`，资料结构和匹配别名在 `src/data.js`。编辑器、弹窗和示例页面分别是 `editor.html`、`popup.html`、`demo.html`，均通过浏览器扩展打开。
+本机用 VS Code 打开上级目录中的 `ResumePilot.code-workspace`。日常开发只编辑 `ResumePilot_test/` 中的文件。填充逻辑在 `src/engine.js`，资料结构和别名在 `src/data.js`。编辑器、弹窗和示例分别是 `editor.html`、`popup.html`、`demo.html`。
 
-- 使用 Node.js 运行 `node tools/demo.cjs` 可生成测试版独立演示页 `release/ResumePilot_test-试填示例.html`。日常使用无需 Node.js。
-- `node tests/check.cjs` 默认验证测试版。加参数 `正式版` 或 `legacy` 可分别验证正式版和原目录兼容入口。
-- 自动化测试需要开发机可用的 Playwright 和 Chromium。运行 `node tests/check.cjs`。测试先加载原始扩展验证资料管理与演示页，再给临时副本添加仅限环回地址的测试权限，使用本机模拟网页验证注入与撤销。测试不使用日常浏览器资料。
+- 在目标工作目录运行 `node tools/demo.cjs`，生成该分支的离线演示页。
+- `node tests/check.cjs` 默认验证当前扩展，传目录路径可验证其他入口或解压包。运行 `node tests/isolation.cjs` 检查两个版本的数据隔离。环境说明和发布步骤见[版本管理](docs/版本管理.md)。
 - [第一版需求](docs/第一版需求.md) · [后续功能清单](docs/后续功能清单.md)
