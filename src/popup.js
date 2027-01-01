@@ -1,4 +1,4 @@
-import { read, compile, blank, privateKeys } from './data.js';
+import { read, compile, blank, needsIdConsent } from './data.js';
 import { $, el, icon, ask } from './ui.js';
 
 const demo = document.body.classList.contains('demo');
@@ -28,14 +28,22 @@ if (!demo) {
 }
 async function refresh() {
   const resume = demo ? profile : await read();
-  items = compile(resume).entries.filter((a) => a.value);
-  hasPrivate = [...privateKeys].some((k) => resume.base[k]?.trim());
-  if (!demo) $('privateChoice').hidden = !hasPrivate;
+  const { entries } = compile(resume);
+  // 证件号码仅通过自动匹配写入，不在任意字段的手动候选中展示。
+  items = entries.filter((a) => a.value && a.key !== 'idNumber');
+  const count = entries.filter((a) => a.value).length;
+  hasPrivate = !!resume.base.idNumber?.trim() && needsIdConsent(resume.base);
+  if (!demo) {
+    $('privateChoice').hidden = !hasPrivate;
+    $('consentLabel').textContent = resume.base.idType?.includes('身份证')
+      ? '本次填写身份证号'
+      : '本次填写证件号码（请核对类型和号码）';
+  }
   $('person').textContent = resume.base.name || '我的简历';
   $('avatar').replaceChildren(resume.base.name?.trim()[0] || icon('base'));
   $('count').textContent =
-    items.length || hasPrivate
-      ? '可填 ' + items.length + ' 项资料' + (hasPrivate ? ' · 隐私项默认关闭' : '')
+    count || hasPrivate
+      ? '可填 ' + count + ' 项资料' + (hasPrivate ? ' · 证件号码需勾选' : '')
       : '尚未添加资料';
   return resume;
 }
@@ -181,7 +189,7 @@ if (!demo)
         el(
           'div',
           '',
-          [f.field, f.level, f.type, f.state, f.private ? '需勾选隐私' : ''].filter(Boolean).join(' · ')
+          [f.field, f.level, f.type, f.state, f.private ? '按证件类型核对' : ''].filter(Boolean).join(' · ')
         )
       )
     );
@@ -202,7 +210,7 @@ $('fill').onclick = safe(async () => {
   hideReport();
   $('fill').disabled = true;
   try {
-    const once = !demo && $('includePrivate').checked;
+    const once = !demo && hasPrivate && $('includePrivate').checked;
     if (!demo) $('includePrivate').checked = false;
     const resume = await refresh();
     if (!items.length && !hasPrivate) return message('请先打开「管理简历」，填写并保存资料。', true);

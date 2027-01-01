@@ -173,7 +173,7 @@ export function setupImport(getData, apply) {
     for (const row of rows) append(row);
     update();
     list.scrollTop = 0;
-    if (parsed.rows && rows.some((r) => privateKeys.has(r.key))) warning += '隐私项请勾选后导入。';
+    if (rows.some((r) => privateKeys.has(r.key))) warning += '证件号码请勾选后导入。';
     notify(warning || (!rows.length ? '未识别出字段，请选中左侧文字手动添加。' : ''));
   }
   function targets(select) {

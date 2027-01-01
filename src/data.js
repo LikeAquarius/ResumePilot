@@ -8,7 +8,8 @@ const tasks = [
   'area',
   '个人职责 项目职责 工作职责 职责描述 职责 工作内容 responsibilities',
 ];
-export const privateKeys = new Set([
+// 严格匹配与单次授权是两个独立条件。普通资料仍需明确匹配网页标签。
+const exactKeys = new Set([
   'ethnicity',
   'marital',
   'politics',
@@ -16,10 +17,23 @@ export const privateKeys = new Set([
   'hukou',
   'address',
   'idType',
-  'idNumber',
   'height',
   'weight',
 ]);
+export const privateKeys = new Set(['idNumber']);
+const otherDocuments = new Set([
+  '护照',
+  '港澳居民来往内地通行证',
+  '台湾居民来往大陆通行证',
+  '港澳居民居住证',
+  '台湾居民居住证',
+  '军官证',
+]);
+export function needsIdConsent(base) {
+  // 旧简历可能缺少类型，也可能刚改了类型但尚未更换号码。
+  const number = (base.idNumber || '').normalize('NFKC').replace(/[\s-]/g, '');
+  return !otherDocuments.has(base.idType?.trim()) || /^(?:\d{15}|\d{17}[\dXx])$/.test(number);
+}
 export const schema = {
   base: {
     title: '基本信息',
@@ -228,14 +242,16 @@ export function compile(data, includePrivate = false) {
           title,
           ...(custom ? (row.aliases || '').split(/[,，、;；\n]/) : aliases.split(' ')),
         ].filter(Boolean);
-        const sensitive = k === 'base' && privateKeys.has(key);
-        const locked = sensitive && !includePrivate;
+        const documentNumber = k === 'base' && privateKeys.has(key);
+        const sensitive = documentNumber && needsIdConsent(row);
+        const locked = sensitive && !!row.idNumber?.trim() && !includePrivate;
         const pending =
           (k === 'base' && key === 'workYears' && row.workYearsPending === true) ||
           (k === 'campus' && key === 'period' && !!conflictingPeriod(row));
         const value = locked || pending ? '' : (row[key] || '').trim();
         entries.push({
           sensitive,
+          exact: documentNumber || (k === 'base' && exactKeys.has(key)),
           locked,
           pending,
           id: [k, i, key].join('.'),

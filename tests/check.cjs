@@ -259,6 +259,7 @@ async function run() {
       ].join('')
     );
     await popup();
+    assert.equal(await page.innerText('#consentLabel'), '本次填写身份证号');
     if (await page.locator('#diagnose').count()) {
       await page.click('#diagnose');
       await page.locator('#diagPanel').waitFor();
@@ -275,8 +276,9 @@ async function run() {
     await page.click('#fill');
     await target.waitForFunction(() => document.querySelector('#country').value === '示例国');
     assert(await target.isChecked('#female'));
-    assert.equal(await value('#kind'), '');
-    for (const key of ['doc', 'home', 'grad', 'years']) assert.equal(await value('#' + key), '');
+    assert.equal(await value('#kind'), '01');
+    assert.equal(await value('#home'), '示例地');
+    for (const key of ['doc', 'grad', 'years']) assert.equal(await value('#' + key), '');
     await page.evaluate(async () => {
       const { resume } = await chrome.storage.local.get('resume');
       resume.education[0].graduationDay = '2032-02-29';
@@ -296,11 +298,41 @@ async function run() {
     assert(!(await page.isChecked('#includePrivate')));
     await page.click('#undo');
     await target.waitForFunction(() => !document.querySelector('#doc').value);
-    assert.equal(await value('#kind'), '');
+    assert.equal(await value('#kind'), '01');
     await page.click('#fill');
     await target.waitForFunction(() => document.querySelector('#grad').value === '2032-02-29');
     assert.equal(await value('#doc'), '');
-    console.log('通过：一次性隐私授权、证件和户籍、保留原值、第三方保护、性别与精确毕业日期');
+    await page.waitForFunction(() => !document.querySelector('#fill').disabled);
+    await page.evaluate(async () => {
+      const { resume } = await chrome.storage.local.get('resume');
+      Object.assign(resume.base, { idNumber: '', origin: '示例籍贯', politics: '示例面貌' });
+      await chrome.storage.local.set({ resume });
+    });
+    await popup();
+    assert(await page.isHidden('#privateChoice'));
+    await target.setContent(
+      '<label>籍贯<input id="origin"></label><label>政治面貌<input id="politics"></label>'
+    );
+    await page.click('#fill');
+    await target.waitForFunction(() => document.querySelector('#origin').value === '示例籍贯');
+    assert.equal(await value('#politics'), '示例面貌');
+    await page.waitForFunction(() => !document.querySelector('#fill').disabled);
+    await page.evaluate(async () => {
+      const { resume } = await chrome.storage.local.get('resume');
+      Object.assign(resume.base, { idType: '护照', idNumber: 'FAKE-PASS' });
+      await chrome.storage.local.set({ resume });
+    });
+    await target.setContent(
+      '<label>证件号码<input id="generic"></label><label>身份证号<input id="onlyId"></label><form><label>证件类型<select><option>身份证</option></select></label><label>证件号<input id="wrong"></label></form>'
+    );
+    await popup();
+    assert(await page.isHidden('#privateChoice'));
+    await page.click('#fill');
+    await page.waitForFunction(() => !document.querySelector('#fill').disabled);
+    assert.equal(await value('#generic'), 'FAKE-PASS');
+    assert.equal(await value('#onlyId'), '');
+    assert.equal(await value('#wrong'), '');
+    console.log('通过：普通资料无需勾选、身份证号单次授权、无号码隐藏开关、保留原值与第三方保护');
   }
 }
 run()

@@ -253,7 +253,7 @@
         continue;
       if (ctx.k && ctx.k !== item.k && item.k !== 'custom' && !(ctx.k === 'base' && item.k === 'education'))
         continue;
-      if (item.sensitive && (i !== 0 || !norm(labels[0]))) continue;
+      if (item.exact && (i !== 0 || !norm(labels[0]))) continue;
       const evidence = hints.filter((h) => names.includes(h)).length;
       let score = (i === 0 ? 90 : 76) + (ctx.k === item.k ? 15 : 0) + Math.min(12, (evidence - 1) * 6);
       if (
@@ -577,10 +577,6 @@
         row.reason = f.blocked;
         continue;
       }
-      if (region && item?.locked) {
-        row.reason = '隐私资料默认关闭';
-        continue;
-      }
       if (region && item?.value) {
         if (!region.index) regions.set(region.box, { next: 0 });
         if (regions.get(region.box)?.next !== region.index) {
@@ -625,16 +621,21 @@
         row.reason = '证件字段需明确匹配';
         continue;
       }
-      if (item?.sensitive) {
+      if (item?.key === 'idNumber') {
         if (item.locked) {
-          row.reason = '隐私资料默认关闭';
+          row.reason = '如需填写号码，请勾选本次授权';
           continue;
         }
         if (
           !item.names.some((n) => norm(n) === norm(labels[0])) ||
-          (item.key === 'idNumber' && (!['text', 'tel'].includes(e.type) || r.widget))
+          !['text', 'tel'].includes(e.type) ||
+          r.widget
         ) {
-          row.reason = '隐私字段需明确匹配';
+          row.reason = '证件号码需明确匹配';
+          continue;
+        }
+        if (!item.sensitive && /身份证|idcard/i.test(norm(labels.join(' ')))) {
+          row.reason = '证件类型与身份证字段不符';
           continue;
         }
       }
@@ -646,7 +647,7 @@
         const exact = entries.find((a) => a.k === item.k && a.i === item.i && a.key === 'graduationDay');
         if (exact?.value && (!item.value || exact.value.slice(0, 7) === item.value)) item = exact;
       }
-      row.manual = !r.widget && !item?.sensitive && !region;
+      row.manual = !r.widget && !['idNumber', 'idType'].includes(item?.key) && !region;
       if (row.manual) records.push(r);
       row.editable = ['text', 'textarea', 'tel', 'url', 'email', 'month', 'date', 'number'].includes(e.type);
       row.limit = e.maxLength;
