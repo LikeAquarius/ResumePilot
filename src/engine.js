@@ -1127,8 +1127,24 @@
     }
     return { site, fields };
   }
+  function jobInfo() {
+    if (!/^https?:$/.test(location.protocol)) return {};
+    const pick = (s) => labelText(document.querySelector(s)).replace(/\s+/g, ' ').slice(0, 90);
+    const role =
+      pick('[data-job-title],.job-title,.position-name,.job-name,.position-title,[itemprop=title]') ||
+      pick('h1');
+    const company =
+      pick('.company-name,.company-title,[itemprop=hiringOrganization]') ||
+      document.querySelector('meta[property="og:site_name"]')?.content?.slice(0, 70) ||
+      '';
+    const url = new URL(location.origin + location.pathname);
+    for (const [key, value] of new URLSearchParams(location.search))
+      if (/^(jobId|positionId|postId|jobCode)$/i.test(key) && /^[\w-]{1,64}$/.test(value))
+        url.searchParams.set(key, value);
+    return { company: company || location.hostname, role: role || '待核对', url: url.href };
+  }
   globalThis.resumePilot = (action, arg) => {
     if (arg?.token && arg.token !== token) return { error: '当前页面已变化，请重新扫描' };
-    return { scan, undo, manual, diagnose, locate, retry, status: result }[action](arg);
+    return { scan, undo, manual, diagnose, locate, retry, jobInfo, status: result }[action](arg);
   };
 })();

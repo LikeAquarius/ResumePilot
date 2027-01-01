@@ -118,7 +118,7 @@ const backupKeys = ['library', 'resume', 'beforeLastImport', 'rules', 'jobs'];
 export const archive = async () => ({
   format: 'ResumePilot/1',
   time: new Date().toISOString(),
-  values: await storage.get(backupKeys),
+  values: { resume: blank(), ...(await storage.get(backupKeys)) },
 });
 export async function saveEditor(id, snapshot, current, imported) {
   const lib = await library(),
@@ -224,5 +224,63 @@ export async function restoreBackup(file) {
     const patch = { snapshot: await archive() };
     for (const k of backupKeys) patch[k] = v[k] ?? (['rules', 'jobs'].includes(k) ? [] : null);
     await storage.set(patch);
+  });
+}
+export const stages = [
+  '收藏',
+  '待投递',
+  '填写中',
+  '已投递',
+  '简历筛选',
+  '笔试',
+  '一面',
+  '二面',
+  '终面',
+  'Offer',
+  '未通过',
+  '已放弃',
+];
+export const jobs = async () => (await storage.get('jobs')).jobs || [];
+export function today() {
+  const d = new Date();
+  return new Date(+d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+export function saveJob(info, mode = 'edit') {
+  return serial(async () => {
+    const all = await jobs();
+    const found = all.find((j) => j.id === info.id);
+    if (mode === 'remove') {
+      await storage.set({ jobs: all.filter((x) => x.id !== info.id) });
+      return;
+    }
+    if (info.id && !found) throw Error('记录已变化，请刷新');
+    if (info.url && !/^https?:\/\/[^/\s]+/i.test(info.url)) throw Error('链接需以 https:// 或 http:// 开头');
+    const same = all.find(
+      (j) =>
+        j !== found &&
+        ((info.url && j.url === info.url && j.role === info.role) ||
+          (info.company &&
+            info.role &&
+            j.company === info.company &&
+            j.role === info.role &&
+            !['待核对', '未识别'].includes(info.role)))
+    );
+    if (same && mode !== 'force') {
+      if (mode === 'auto' && ['填写中', '收藏', '待投递'].includes(same.status)) {
+        Object.assign(same, { profile: info.profile, status: '填写中', updated: today() });
+        await storage.set({ jobs: all });
+      }
+      return { job: same, duplicate: true };
+    }
+    const job = {
+      ...found,
+      ...info,
+      id: info.id || crypto.randomUUID(),
+      updated: today(),
+      created: found?.created || today(),
+    };
+    if (job.status === '已投递' && !job.applied) job.applied = today();
+    await storage.set({ jobs: [job, ...all.filter((x) => x !== found)] });
+    return { job };
   });
 }

@@ -316,7 +316,168 @@ async function backups() {
   view.append(history);
   return view;
 }
-const pages = { rules: dictionary, profiles, backups };
+async function tracking() {
+  const records = await db.jobs(),
+    lib = await db.library();
+  const search = input('搜索公司、职位和备注'),
+    filter = select([['', '全部状态'], ...db.stages.map((x) => [x, x])]);
+  const list = box('list'),
+    form = box('card'),
+    total = el('h2');
+  form.hidden = true;
+  function edit(job = {}) {
+    const company = input('公司名称', 'text', job.company),
+      role = input('职位', 'text', job.role),
+      status = select(
+        db.stages.map((x) => [x, x]),
+        job.status || '待投递'
+      );
+    const names = new Set(lib.items.map((x) => x.title));
+    if (job.profile) names.add(job.profile);
+    const profile = select(
+      [...names].map((x) => [x, x]),
+      job.profile || db.active(lib).title
+    );
+    const url = input('https://', 'url', job.url),
+      applied = input('', 'date', job.applied),
+      next = input('', 'datetime-local', job.next),
+      memo = input('联系人、进度等', 'text', job.note);
+    form.replaceChildren(
+      el('h2', '', job.id ? '修改记录' : '添加记录'),
+      box(
+        'inline',
+        label('公司', company),
+        label('岗位', role),
+        label('投递状态', status),
+        label('使用简历', profile)
+      ),
+      box('inline', label('投递日期', applied), label('笔试或面试时间', next), label('招聘链接', url)),
+      box(
+        'inline',
+        label('备注', memo),
+        button('取消', () => (form.hidden = true)),
+        button(
+          '保存记录',
+          async () => {
+            const item = {
+              ...job,
+              company: company.value.trim(),
+              role: role.value.trim(),
+              status: status.value,
+              profile: profile.value,
+              url: url.value.trim(),
+              applied: applied.value,
+              next: next.value,
+              note: memo.value,
+            };
+            if (!item.company || !item.role) throw Error('请填写公司及岗位');
+            const result = await db.saveJob(item);
+            if (result.duplicate) {
+              if (
+                !(await ask(
+                  '可能重复投递',
+                  result.job.company + ' · ' + result.job.role + ' 已有记录，仍要保存吗？',
+                  '仍然保存'
+                ))
+              )
+                return;
+              await db.saveJob(item, 'force');
+            }
+            await render();
+            note('已保存投递记录');
+          },
+          'primary'
+        )
+      )
+    );
+    form.hidden = false;
+    company.focus();
+    form.scrollIntoView({ block: 'nearest' });
+  }
+  const filtered = () =>
+    records.filter(
+      (j) =>
+        (!filter.value || filter.value === j.status) &&
+        [j.company, j.role, j.note, j.profile]
+          .join(' ')
+          .toLowerCase()
+          .includes(search.value.trim().toLowerCase())
+    );
+  function draw() {
+    list.replaceChildren();
+    const items = filtered();
+    total.textContent = '投递列表 · ' + items.length;
+    for (const j of items) {
+      const info = desc(
+        j.company + ' · ' + j.role,
+        [j.applied || j.created, j.profile, j.next ? '日程 ' + j.next.replace('T', ' ') : '', j.note]
+          .filter(Boolean)
+          .join('  /  ')
+      );
+      if (/^https?:\/\//i.test(j.url)) {
+        const a = el('a', '', '招聘页面 ↗');
+        a.href = j.url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        info.append(a);
+      }
+      list.append(
+        box(
+          'entry',
+          info,
+          pill(j.status),
+          button('编辑', () => edit(j)),
+          button('删除', async () => {
+            if (await ask('删除本地记录？', j.company + ' · ' + j.role, '删除')) {
+              await db.saveJob(j, 'remove');
+              await render();
+            }
+          })
+        )
+      );
+    }
+    if (!items.length)
+      list.append(el('p', 'entry', '暂无匹配的投递记录。可以添加收藏，或在招聘页使用自动填充。'));
+  }
+  search.oninput = filter.onchange = draw;
+  draw();
+  const stats = box('stats');
+  for (const [name, count] of [
+    ['全部记录', records.length],
+    ['已投递', records.filter((j) => j.applied).length],
+    ['笔试与面试', records.filter((j) => ['笔试', '一面', '二面', '终面'].includes(j.status)).length],
+    ['Offer', records.filter((j) => j.status === 'Offer').length],
+  ])
+    stats.append(desc(count, name));
+  return box(
+    '',
+    box(
+      'tools',
+      heading('投递记录', '填充成功后记录为「填写中」。请在网站提交后自行确认投递状态。'),
+      button('＋ 添加记录', () => edit(), 'primary')
+    ),
+    stats,
+    form,
+    box(
+      'card',
+      box(
+        'tools',
+        total,
+        box(
+          'tools',
+          search,
+          filter,
+          button('导出 Excel', async () => {
+            const { exportJobs } = await import('./jobs-export.js');
+            exportJobs(filtered());
+          })
+        )
+      ),
+      list
+    )
+  );
+}
+const pages = { rules: dictionary, profiles, backups, jobs: tracking };
 let epoch = 0;
 async function render() {
   const now = ++epoch,

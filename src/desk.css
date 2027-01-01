@@ -1,3 +1,20 @@
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 16px;
+  margin-top: 24px;
+}
+.stats > div {
+  padding: 14px 20px;
+  border-radius: 14px;
+  background: white;
+  border: 1px solid var(--line);
+}
+.stats strong {
+  font-size: 25px;
+  font-variant-numeric: tabular-nums;
+  color: var(--green);
+}
 details {
   flex-basis: 100%;
 }

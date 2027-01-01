@@ -31,6 +31,7 @@ let items,
   generation = 0,
   windowId;
 function resetPage() {
+  $('tracked').hidden = true;
   generation++;
   documentToken = undefined;
   $('includePrivate').checked = false;
@@ -377,7 +378,45 @@ $('fill').onclick = safe(async () => {
     message('正在匹配并核对表单，请保持页面打开…');
     const mappings = demo ? [] : await workspace.getRules();
     if (epoch !== generation) return;
-    show(await run('scan', { ...compile(resume, once), mappings }));
+    const report = await run('scan', { ...compile(resume, once), mappings });
+    show(report);
+    if (!demo && report.rows?.some((x) => x.state === 'filled')) {
+      try {
+        const info = await run('jobInfo', { token: report.token });
+        if (!info.url || epoch !== generation) return;
+        const { job, duplicate } = await workspace.saveJob(
+          { ...info, profile: selectedProfile.title, status: '填写中' },
+          'auto'
+        );
+        if (epoch !== generation) return;
+        const line = $('tracked'),
+          label = el('span', '', (duplicate ? '已有记录 · ' : '') + job.status + ' · ' + job.role);
+        label.title = job.company + ' · ' + job.role;
+        line.replaceChildren(label);
+        line.hidden = false;
+        if (job.status === '填写中') {
+          const mark = el('button', '', '标记已投递');
+          mark.onclick = safe(async () => {
+            if (
+              !(await ask(
+                '已在招聘网站提交？',
+                job.company + ' · ' + job.role + '。只更新本地记录，不操作网页。',
+                '标记已投递'
+              ))
+            )
+              return;
+            const current = (await workspace.jobs()).find((x) => x.id === job.id);
+            if (current?.status !== '填写中') return message('投递记录已变化，请前往投递记录核对。');
+            await workspace.saveJob({ ...current, status: '已投递' }, 'force');
+            label.textContent = '已投递 · ' + job.role;
+            mark.remove();
+          });
+          line.append(mark);
+        }
+      } catch {
+        message('表单已处理，投递记录未更新，请手动核对。', true);
+      }
+    }
   } finally {
     $('fill').disabled = false;
   }
