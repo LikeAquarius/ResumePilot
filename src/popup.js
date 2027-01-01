@@ -21,10 +21,62 @@ if (demo) {
   $('demo').hidden = true;
   $('badge').textContent = '虚构资料';
 }
-let items, tabId, hasPrivate, documentToken;
+const panel = document.body.classList.contains('panel');
+let items,
+  tabId,
+  hasPrivate,
+  documentToken,
+  generation = 0,
+  windowId;
+function resetPage() {
+  generation++;
+  documentToken = undefined;
+  $('includePrivate').checked = false;
+  $('report').hidden = true;
+  $('tabs').replaceChildren();
+  $('results').replaceChildren();
+  $('undo').disabled = true;
+  $('confirm').close();
+  hideReport();
+  message();
+}
 if (!demo) {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   tabId = tab?.id;
+  windowId = tab?.windowId;
+  const pin = $('pin');
+  pin.hidden = !chrome.sidePanel?.open;
+  if (panel) {
+    pin.title = '恢复普通弹窗';
+    pin.setAttribute('aria-label', pin.title);
+    pin.setAttribute('aria-pressed', 'true');
+    chrome.tabs.onActivated.addListener((info) => {
+      if (info.windowId !== windowId) return;
+      tabId = info.tabId;
+      resetPage();
+      message('已切换网页。如无法填充，请在目标页点击测试版图标授权。');
+    });
+    chrome.tabs.onUpdated.addListener((id, change) => {
+      if (id === tabId && (change.status === 'loading' || change.url)) resetPage();
+    });
+  }
+  pin.onclick = async () => {
+    try {
+      if (panel) {
+        await chrome.storage.local.set({ pinned: false });
+        await chrome.action.setPopup({ popup: 'popup.html' });
+        if (chrome.sidePanel.close) await chrome.sidePanel.close({ windowId });
+        else window.close();
+      } else {
+        const opening = chrome.sidePanel.open({ windowId });
+        await Promise.all([opening, chrome.storage.local.set({ pinned: true })]);
+        window.close();
+      }
+    } catch {
+      await chrome.storage.local.set({ pinned: false });
+      message('已恢复弹窗模式。可使用浏览器侧栏的关闭按钮。', true);
+    }
+  };
 }
 async function refresh() {
   const resume = demo ? profile : await read();
@@ -54,7 +106,12 @@ function message(text = '', error = false) {
 async function run(action, arg) {
   if (['manual', 'undo', 'locate', 'retry'].includes(action)) arg = { ...arg, token: documentToken };
   if (demo) return globalThis.resumePilot(action, arg);
+  const epoch = generation;
   const target = { tabId };
+  if (panel) {
+    const [current] = await chrome.tabs.query({ active: true, windowId });
+    if (current?.id !== target.tabId || epoch !== generation) throw Error('tab changed');
+  }
   if (action === 'scan' || action === 'diagnose') {
     // 兼容此前从仓库根目录加载的扩展，以及独立安装的正式版。
     const files = ['controls', 'engine'].map((name) =>
@@ -67,6 +124,7 @@ async function run(action, arg) {
     func: (op, payload) => globalThis.resumePilot?.(op, payload),
     args: [action, arg ?? null],
   });
+  if (epoch !== generation) throw Error('tab changed');
   if (!output?.result && action !== 'status') throw Error('page changed');
   return output?.result;
 }
@@ -75,7 +133,12 @@ function safe(handler) {
     try {
       await handler();
     } catch {
-      message('此页无法操作。请打开普通招聘网页，或刷新页面后再试。', true);
+      message(
+        panel
+          ? '请在目标招聘页点击测试版工具栏图标，再回到侧栏操作。'
+          : '此页无法操作。请打开普通招聘网页，或刷新页面后再试。',
+        true
+      );
     }
   };
 }
@@ -242,9 +305,11 @@ $('fill').onclick = safe(async () => {
   hideReport();
   $('fill').disabled = true;
   try {
+    const epoch = generation;
     const once = !demo && hasPrivate && $('includePrivate').checked;
     if (!demo) $('includePrivate').checked = false;
     const resume = await refresh();
+    if (epoch !== generation) return;
     if (!items.length && !hasPrivate) return message('请先打开「管理简历」，填写并保存资料。', true);
     message('正在匹配并核对表单，请保持页面打开…');
     show(await run('scan', compile(resume, once)));

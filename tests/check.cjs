@@ -49,7 +49,7 @@ async function start(dir) {
 }
 async function run() {
   console.log('测试目标', variant);
-  assert.deepEqual(original.permissions, ['activeTab', 'scripting', 'storage']);
+  assert.deepEqual(original.permissions, ['activeTab', 'scripting', 'storage', 'sidePanel']);
   assert(!original.host_permissions);
   let { page, base } = await start(root);
   await page.goto(base + 'popup.html');
@@ -121,7 +121,7 @@ async function run() {
   // 无头浏览器无法点击工具栏。只给临时副本授予测试页面权限，发布版保持 activeTab。
   fs.mkdirSync(testBuild);
   const prefix = variant === 'legacy' ? '正式版' : '';
-  const files = ['src', 'assets', 'editor.html', 'popup.html', 'demo.html'];
+  const files = ['src', 'assets', 'editor.html', 'popup.html', 'demo.html', 'panel.html'];
   if (variant === 'ResumePilot_test') files.push('tools/test-icons');
   if (fs.existsSync(path.join(root, prefix, 'vendor'))) files.push('vendor');
   for (const name of files) {
@@ -275,6 +275,7 @@ async function run() {
     }
     await page.click('#fill');
     await target.waitForFunction(() => document.querySelector('#country').value === '示例国');
+    await page.waitForFunction(() => !document.querySelector('#fill').disabled);
     assert(await target.isChecked('#female'));
     assert.equal(await value('#kind'), '01');
     assert.equal(await value('#home'), '示例地');
@@ -287,6 +288,7 @@ async function run() {
     await page.check('#includePrivate');
     await page.click('#fill');
     await target.waitForFunction(() => document.querySelector('#doc').value === 'TEST-000X');
+    await page.waitForFunction(() => !document.querySelector('#fill').disabled);
     assert.equal(await value('#home'), '示例地');
     if (documentMenu) assert.equal(await value('#kind'), '01');
     assert.equal(await value('#ambiguous'), '');

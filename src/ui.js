@@ -18,6 +18,7 @@ if (
   }
 }
 const paths = {
+  pin: 'M8 3h8l-1 8 4 3v2H5v-2l4-3-1-8 M12 16v6',
   campus: 'M3 21h18 M5 21V8l7-5 7 5v13 M9 21v-6h6v6 M10 10h4',
   variants: 'M5 4h14v16H5z M8 8h8 M8 12h8 M8 16h5',
   base: 'M20 21v-2a5 5 0 0 0-5-5H9a5 5 0 0 0-5 5v2 M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',

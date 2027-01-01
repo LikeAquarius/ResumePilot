@@ -25,6 +25,63 @@
   width: 380px;
   background: white;
 }
+#pin {
+  margin-left: auto;
+  padding: 6px;
+  color: var(--green);
+  border: 0;
+  transform: rotate(35deg);
+}
+#pin[aria-pressed='true'] {
+  background: var(--soft);
+  transform: none;
+}
+.pilot .row > div:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.pilot .row .jump {
+  border: none;
+  color: var(--muted);
+}
+.pilot .row {
+  gap: 4px;
+}
+body.panel {
+  width: 100%;
+  min-height: 100vh;
+}
+.panel .pilot {
+  padding: 18px 14px;
+}
+.panel #results {
+  max-height: none;
+}
+.panel .foot {
+  flex-wrap: wrap;
+}
+.panel .brand {
+  font-size: 16px;
+}
+.panel .top {
+  flex-wrap: wrap;
+}
+@media (max-width: 340px) {
+  .panel .identity {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 9px;
+  }
+  .panel #avatar {
+    display: none;
+  }
+  .panel .foot span {
+    display: none;
+  }
+  .panel .row {
+    flex-wrap: wrap;
+  }
+}
 .pilot {
   padding: 18px 20px 14px;
   background: white;
