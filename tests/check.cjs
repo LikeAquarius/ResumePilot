@@ -121,7 +121,7 @@ async function run() {
   // 无头浏览器无法点击工具栏。只给临时副本授予测试页面权限，发布版保持 activeTab。
   fs.mkdirSync(testBuild);
   const prefix = variant === 'legacy' ? '正式版' : '';
-  const files = ['src', 'assets', 'editor.html', 'popup.html', 'demo.html', 'panel.html'];
+  const files = ['src', 'assets', 'editor.html', 'popup.html', 'demo.html', 'panel.html', 'desk.html'];
   if (variant === 'ResumePilot_test') files.push('tools/test-icons');
   if (fs.existsSync(path.join(root, prefix, 'vendor'))) files.push('vendor');
   for (const name of files) {

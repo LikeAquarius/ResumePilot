@@ -2,6 +2,7 @@ import { read, compile, blank, needsIdConsent } from './data.js';
 import { $, el, icon, ask } from './ui.js';
 
 const demo = document.body.classList.contains('demo');
+const workspace = demo ? null : await import('./workspace.js');
 const profile = blank();
 if (demo) {
   Object.assign(profile.base, {
@@ -142,7 +143,8 @@ function safe(handler) {
     }
   };
 }
-async function choose(row, value) {
+async function choose(row, value, mapping) {
+  const epoch = generation;
   const preview = await run('manual', { id: row.id, value });
   if (preview.error) return message(preview.error, true);
   if (
@@ -153,9 +155,14 @@ async function choose(row, value) {
     ))
   )
     return;
+  if (epoch !== generation) return;
   const reply = await run('manual', { id: row.id, value, confirm: preview.before });
   if (reply.error) return message(reply.error, true);
   show(reply);
+  if (mapping) {
+    await workspace.putRule(mapping);
+    message('已记住字段对应关系。可在「词库」修改或删除。');
+  }
 }
 function renderRows(rows) {
   const list = $('results');
@@ -215,6 +222,38 @@ function renderRows(rows) {
           once.value = items.find((a) => a.id === select.value)?.value || '';
         };
       }
+      const remember = el('input'),
+        memory = el('label', 'memory'),
+        scope = el('select');
+      remember.type = 'checkbox';
+      remember.checked = true;
+      scope.append(new Option('仅当前网站', 'site'), new Option('所有网站', 'all'));
+      memory.append(remember, '记住匹配', scope);
+      function rule() {
+        const chosen = items.find((x) => x.id === select.value);
+        if (
+          !row.learn ||
+          demo ||
+          !chosen ||
+          chosen.k !== row.learn.section ||
+          chosen.k === 'custom' ||
+          chosen.key === 'idType' ||
+          (row.editable && once.value !== chosen.value)
+        )
+          return;
+        return {
+          ...row.learn,
+          host: scope.value === 'all' ? '*' : row.learn.host,
+          field: chosen.k + '.' + chosen.key,
+          source: 'learned',
+        };
+      }
+      const toggle = () => {
+        memory.hidden = !rule();
+      };
+      select.addEventListener('change', toggle);
+      once.addEventListener('input', toggle);
+      toggle();
       btn.onclick = safe(async () => {
         const chosen = items.find((a) => a.id === select.value);
         if (row.editable) {
@@ -222,8 +261,8 @@ function renderRows(rows) {
           if (!value) return message('请填写本次内容或选择简历资料。', true);
           if (row.limit >= 0 && value.length > row.limit)
             return message('请缩短至 ' + row.limit + ' 字以内。', true);
-          await choose(row, value);
-        } else if (chosen) await choose(row, chosen.value);
+          await choose(row, value, remember.checked && rule());
+        } else if (chosen) await choose(row, chosen.value, remember.checked && rule());
         else message('请先选择一项资料。', true);
       });
       box.append(select, btn);
@@ -232,6 +271,7 @@ function renderRows(rows) {
           once,
           el('small', '', '只用于本次申请' + (row.limit >= 0 ? ' · 上限 ' + row.limit + ' 字' : ''))
         );
+      box.append(memory);
       line.after(box);
       box.scrollIntoView({ block: 'nearest' });
     };
@@ -312,7 +352,9 @@ $('fill').onclick = safe(async () => {
     if (epoch !== generation) return;
     if (!items.length && !hasPrivate) return message('请先打开「管理简历」，填写并保存资料。', true);
     message('正在匹配并核对表单，请保持页面打开…');
-    show(await run('scan', compile(resume, once)));
+    const mappings = demo ? [] : await workspace.getRules();
+    if (epoch !== generation) return;
+    show(await run('scan', { ...compile(resume, once), mappings }));
   } finally {
     $('fill').disabled = false;
   }

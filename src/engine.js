@@ -296,7 +296,17 @@
     };
   }
   // 先屏蔽不相关问题。可见名称、分组、控件类型和其他标记共同评分，冲突时不猜。
-  function findEntry(labels, ctx, entries, e) {
+  let rules = [];
+  const learnable = (name, ctx) =>
+    !!name &&
+    ctx.k !== 'other' &&
+    !!location.hostname &&
+    /^[\p{L}][\p{L}\s（）()/*·_-]{0,31}$/u.test(name?.trim()) &&
+    !denied.test(name) &&
+    !thirdParty.test(name) &&
+    !identity.test(name) &&
+    !/证件|护照|联系人|推荐|备用|他人|主管|家属|同事|验证码|姓名拼音|银行卡/.test(name);
+  function findEntry(labels, ctx, entries, e, overrides = false) {
     if (
       ctx.k === 'other' ||
       thirdParty.test(labels.join(' ')) ||
@@ -304,6 +314,36 @@
     )
       return null;
     const hints = labels.map(norm).filter(Boolean);
+    if (overrides && learnable(labels[0], ctx) && !identity.test(labels.join(' '))) {
+      const rule = rules
+        .filter(
+          (x) =>
+            (x.host === location.hostname || x.host === '*') &&
+            norm(x.label) === hints[0] &&
+            (!x.section || x.section === (ctx.k || 'base'))
+        )
+        .sort(
+          (a, b) =>
+            Number(b.host !== '*') - Number(a.host !== '*') ||
+            Number(b.source === 'manual') - Number(a.source === 'manual')
+        )[0];
+      if (rule) {
+        const hit = entries.find(
+          (x) =>
+            x.k + '.' + x.key === rule.field &&
+            !x.i &&
+            !['custom', 'variants'].includes(x.k) &&
+            !['idType', 'idNumber'].includes(x.key)
+        );
+        if (
+          hit &&
+          (!ctx.k || ctx.k === hit.k) &&
+          !(e.type === 'email' && hit.key !== 'email') &&
+          !(e.type === 'tel' && hit.key !== 'phone')
+        )
+          return { ...hit, learned: true };
+      }
+    }
     const candidates = [];
     for (const item of entries) {
       if (item.i && item.k !== 'custom') continue;
@@ -574,7 +614,7 @@
       const region = regionInfo(e);
       if (region) labels.unshift(region.name);
       const ctx = sectionOf(e, groups);
-      const match = findEntry(labels, ctx, entries, e);
+      const match = findEntry(labels, ctx, entries, e, true);
       const widget =
         !!widgets.host(e) ||
         !!(
@@ -617,6 +657,17 @@
       targets.set(row.id, r);
       row.kind = widget ? '选择器' : radio ? '单选' : e.tagName === 'SELECT' ? '下拉' : '输入框';
       row.candidate = match?.title;
+      if (
+        !region &&
+        !radio &&
+        !widget &&
+        learnable(labels[0], ctx) &&
+        !thirdParty.test(labels.join(' ')) &&
+        !identity.test(labels.join(' ')) &&
+        !e.matches('[type=checkbox]')
+      )
+        row.learn = { host: location.hostname, section: ctx.k || 'base', label: labels[0].trim() };
+      if (match?.learned) row.learned = true;
       rows.push(row);
       if (!allowed(r)) {
         row.reason = '受保护，已跳过';
@@ -645,12 +696,14 @@
     return fields;
   }
   let busy = false;
-  async function scan({ entries, groups }) {
+  async function scan({ entries, groups, mappings = [] }) {
     if (busy) return { ...result(), message: '正在填写，请稍候' };
     busy = true;
     try {
+      rules = mappings;
       return await execute(entries, groups);
     } finally {
+      rules = [];
       busy = false;
     }
   }
@@ -886,7 +939,7 @@
         }
         batch.push(change);
         verified.push({ r, row, change, display: existing(r), resolve, value });
-        row.reason = item.title;
+        row.reason = item.title + (match?.learned ? ' · 词库' : '');
       }
       row.state = 'filled';
       row.manual = false;
@@ -1013,8 +1066,11 @@
     }
   }
   function manual({ id, value, confirm }) {
+    if (busy) return { error: '正在填写，请稍候' };
     const r = records.find((a) => a.id === id);
     if (!r || !r.nodes.every((n) => n.isConnected)) return { error: '页面已更新，请重新扫描' };
+    const prior = rows.find((x) => x.id === id)?.learn;
+    if (prior && names(r.e, r.radio)[0]?.trim() !== prior.label) return { error: '字段已变化，请重新扫描' };
     if (identity.test(names(r.e, r.radio).map(norm).join(' '))) return { error: '证件字段需重新匹配' };
     const { next, error } = plan(r, value);
     if (error) return { error };

@@ -21,6 +21,19 @@
   font-size: 12px;
   margin-bottom: 8px;
 }
+.choose .memory {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-basis: 100%;
+  font-size: 12px;
+}
+.choose .memory select {
+  max-width: 132px;
+}
+.pilot .foot {
+  flex-wrap: wrap;
+}
 .popup {
   width: 380px;
   background: white;
