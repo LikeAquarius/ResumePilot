@@ -267,7 +267,8 @@ async function run() {
       const download = page.waitForEvent('download');
       await page.click('#downloadDiag');
       const report = JSON.parse(fs.readFileSync(await (await download).path(), 'utf8'));
-      assert.equal(report.fields.length, 2);
+      assert.equal(report.fields.filter((x) => x.type === '原生下拉').length, 2);
+      assert(report.fields.some((x) => x.field === '户口所在地' && x.type === '输入框'));
       assert.doesNotMatch(JSON.stringify(report), /TEST-000X|示例国|kept|127\.0\.0\.1|ambiguous/);
       assert.equal(await value('#country'), '');
       assert.equal(await value('#kind'), '');

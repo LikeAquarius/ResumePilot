@@ -46,7 +46,8 @@
     rows = [],
     changes = [],
     sequence = 0;
-  const result = () => ({ rows, token, undo: changes.length });
+  let lastProfile;
+  const result = () => ({ rows, token, profileId: lastProfile, undo: changes.length });
   const kind = (e) => e.type;
   const shown = (e) =>
     e.isConnected &&
@@ -65,7 +66,10 @@
   function autocompleteHint(e) {
     // 仅在普通姓名、邮箱有独立标签时，忽略网站为防浏览器提示设置的 new-password。
     if (
-      e.autocomplete === 'new-password' &&
+      (e.autocomplete === 'new-password' ||
+        (site === 'Moka' &&
+          /passw/i.test(e.getAttribute('autocomplete')) &&
+          !/current-password|one-time-code|otp|verification/i.test(e.getAttribute('autocomplete')))) &&
       ['text', 'email'].includes(e.type) &&
       [label(e.labels?.[0]), e.placeholder, e.getAttribute('aria-label')].some((t) =>
         /^(姓名|真实姓名|中文姓名|电子邮箱|邮箱|email)$/.test(norm(t))
@@ -124,6 +128,14 @@
     return [
       ...new Set(
         [
+          !radio &&
+          site === 'Moka' &&
+          /^(姓名|邮箱)$/.test(norm(e.placeholder)) &&
+          !/备用|备选|第二|其他|英文|拼音|主管|同事|他人|紧急|证明|推荐|亲属|父母/.test(
+            [linked, explicit, e.getAttribute('aria-label'), nearCaption(e), outer].join(' ')
+          )
+            ? e.placeholder
+            : '',
           radio ? outer : explicit,
           radio ? '' : e.getAttribute('aria-label'),
           radio ? '' : linked || inline,
@@ -617,6 +629,21 @@
       const match = findEntry(labels, ctx, entries, e, true);
       const widget =
         !!widgets.host(e) ||
+        (site === 'Moka' &&
+          e.placeholder === '请选择' &&
+          !!match &&
+          [
+            'gender',
+            'idType',
+            'politics',
+            'ethnicity',
+            'nationality',
+            'marital',
+            'degree',
+            'diploma',
+            'school',
+            'major',
+          ].includes(match.key)) ||
         !!(
           e.readOnly &&
           match &&
@@ -696,10 +723,11 @@
     return fields;
   }
   let busy = false;
-  async function scan({ entries, groups, mappings = [] }) {
+  async function scan({ entries, groups, mappings = [], profileId }) {
     if (busy) return { ...result(), message: '正在填写，请稍候' };
     busy = true;
     try {
+      lastProfile = profileId;
       rules = mappings;
       return await execute(entries, groups);
     } finally {
@@ -942,7 +970,7 @@
         row.reason = item.title + (match?.learned ? ' · 词库' : '');
       }
       row.state = 'filled';
-      row.manual = false;
+      row.manual = !!row.learn && !r.widget;
       if (region) regions.get(region.box).next++;
     }
     rows.push(...missing);
@@ -1093,15 +1121,24 @@
     const fields = [];
     for (const e of controls(document)) {
       const host = widgets.host(e);
-      if (!host && e.tagName !== 'SELECT' && !e.readOnly) continue;
+      if (/^(file|password|submit|reset|image|hidden|button|range|color)$/i.test(e.type)) continue;
       const r = regionControl(e);
-      if (!allowed(r)) continue;
+      const permitted = allowed(r);
       const region = regionInfo(e);
       const labels = names(e, false);
       if (region) labels.unshift(region.name);
       const ctx = sectionOf(e, groups);
       if (ctx.k === 'other' || thirdParty.test(labels.join(' '))) continue;
       const entry = findEntry(labels, ctx, entries, e);
+      const hinted = entries.find(
+        (x) =>
+          x.k === 'base' &&
+          ['name', 'email', 'gender', 'birth', 'phone'].includes(x.key) &&
+          x.names.some((n) => norm(n) === norm(e.placeholder))
+      );
+      if (!permitted && !hinted && !['name', 'email', 'phone'].includes(entry?.key)) continue;
+      if (!host && !e.readOnly && e.tagName !== 'SELECT' && !entry && !hinted) continue;
+      if (/^\+\d{1,4}$/.test(e.placeholder || e.value || '')) continue;
       const type =
         e.tagName === 'SELECT'
           ? '原生下拉'
@@ -1113,19 +1150,71 @@
                 ? 'Element'
                 : host
                   ? '组合框'
-                  : '只读输入框';
+                  : site === 'Moka' && e.placeholder === '请选择'
+                    ? '组合框'
+                    : e.readOnly
+                      ? '只读输入框'
+                      : e.type === 'radio'
+                        ? '单选'
+                        : '输入框';
       fields.push({
-        field: entry?.k === 'base' ? entry.title : '其他',
+        field: entry?.k === 'base' ? entry.title : hinted?.title || '其他',
         level: region ? ['省', '市', '区县'][region.index] : '',
         type,
         private: !!entry?.sensitive,
-        state: inactive(e) ? '未启用' : existing(r) ? '已有内容' : '空白',
+        state: !permitted
+          ? '保护规则拦截'
+          : inactive(e)
+            ? '未启用'
+            : (e.type === 'radio' || e.type === 'checkbox' ? e.checked : existing(r))
+              ? '已有内容'
+              : '空白',
+        hint: [
+          !entry ? '无匹配' : '',
+          !entry && ctx.k ? '分组限制' : '',
+          !entry && norm(labels[0]) !== norm(e.placeholder) ? '标签不一致' : '',
+          !permitted && e.closest('a,button,[contenteditable=true]') ? '嵌套控件' : '',
+          !permitted && denied.test(autocompleteHint(e)) ? '自动完成属性' : '',
+          !permitted && denied.test([e.name, e.id].join(' ').replace(/[-_]/g, '')) ? '内部标识' : '',
+          !permitted && denied.test(labels.join(' '))
+            ? '保护词' +
+              (/passw/i.test(labels.join(' '))
+                ? '（密码）'
+                : /verification/i.test(labels.join(' '))
+                  ? '（校验）'
+                  : '')
+            : '',
+          e.autocomplete === 'new-password'
+            ? '禁用浏览器提示'
+            : e.readOnly
+              ? '只读'
+              : e.placeholder === '请选择'
+                ? '通用提示'
+                : '',
+          e.closest('[class*="select" i]') ? '下拉容器' : '',
+          e.closest('[class*="picker" i]') ? '日期容器' : '',
+        ]
+          .filter(Boolean)
+          .join(' / '),
+        matched: !!entry,
         linked: !!(
           e.matches('[aria-controls],[aria-owns]') || host?.querySelector('[aria-controls],[aria-owns]')
         ),
       });
     }
     return { site, fields };
+  }
+  // 手改后仅提示修正对应关系，不记录网页输入内容。
+  function status() {
+    const report = result();
+    return {
+      ...report,
+      rows: report.rows.map((row) =>
+        row.learn && changes.some((c) => c.edited && c.r.id === row.id)
+          ? { ...row, reason: '你已修改，可用「替换」修正对应关系', state: 'kept', manual: true }
+          : row
+      ),
+    };
   }
   function jobInfo() {
     if (!/^https?:$/.test(location.protocol)) return {};
@@ -1145,6 +1234,6 @@
   }
   globalThis.resumePilot = (action, arg) => {
     if (arg?.token && arg.token !== token) return { error: '当前页面已变化，请重新扫描' };
-    return { scan, undo, manual, diagnose, locate, retry, jobInfo, status: result }[action](arg);
+    return { scan, undo, manual, diagnose, locate, retry, jobInfo, status }[action](arg);
   };
 })();

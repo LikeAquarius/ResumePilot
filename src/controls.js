@@ -1,10 +1,14 @@
 // 隔离环境内的选择器适配。只点与当前控件关联的选项，不点击提交、确定或无关按钮。
 (() => {
   if (globalThis.resumeControls) return;
+  const moka = /(^|\.)mokahr\.com$/i.test(location.hostname);
   const listSelector =
-    '[role=listbox],.ant-select-dropdown,.el-select-dropdown,.rc-select-dropdown,.ant-select-dropdown-menu,.select-dropdown,.dropdown-menu,.arco-select-popup,.semi-select-option-list,.ant-cascader-menus,.ivu-select-dropdown';
+    '[role=listbox],.ant-select-dropdown,.el-select-dropdown,.rc-select-dropdown,.ant-select-dropdown-menu,.select-dropdown,.dropdown-menu,.arco-select-popup,.semi-select-option-list,.ant-cascader-menus,.ivu-select-dropdown' +
+    (moka
+      ? ', [class*="option-list" i],[class*="select-menu" i],[class*="select-dropdown" i],[class*="select-options" i],[class*="optionsContainer" i]'
+      : '');
   const calendars =
-    '.ant-calendar,.ant-picker-dropdown,.el-picker-panel,.ivu-date-picker-panel,.arco-picker-container,.date-picker-popup,[role=dialog][aria-label*="日期"]';
+    '.rc-calendar,.react-datepicker,.ant-calendar,.ant-picker-dropdown,.el-picker-panel,.ivu-date-picker-panel,.arco-picker-container,.date-picker-popup,[role=dialog][aria-label*="日期"]';
   const visible = (e) =>
     !!e?.isConnected &&
     !!e.getClientRects().length &&
@@ -27,6 +31,7 @@
     );
     return (
       outer ||
+      (moka && e.placeholder === '请选择' && e.closest('[class*="select" i]')) ||
       e.closest('[role=combobox],.ant-select-selection,.rc-select-selection') ||
       (e.matches('input[aria-controls],input[aria-owns],input[aria-autocomplete=list]') ? e : null)
     );
@@ -38,6 +43,7 @@
     );
     return (
       selected?.textContent ||
+      (moka && parent?.querySelector('[class*="single-value" i],[class*="selected-value" i]')?.textContent) ||
       e.value ||
       parent?.querySelector('input:not([type=hidden])')?.value ||
       e.getAttribute('aria-valuetext') ||
@@ -187,6 +193,12 @@
         '[role=option],.ant-select-item-option,.ant-select-dropdown-menu-item,.el-select-dropdown__item,.rc-select-item-option,.select-option,.ivu-select-item,.arco-select-option,.semi-select-option,.dropdown-menu > li:not(:has(a,button))'
       ),
     ].filter(safe);
+    if (moka && !candidates.length)
+      candidates.push(
+        ...[...menu.querySelectorAll('li,[class*="option" i]')].filter(
+          (n) => safe(n) && !n.querySelector('a,button,input,li,[class*="option" i]')
+        )
+      );
     const found = matching(candidates, (o) => o.textContent.trim(), value, key, norm);
     return found.length === 1 ? found[0] : null;
   }
@@ -197,6 +209,29 @@
     let input;
     const selector = date ? calendars : listSelector;
     const old = new Set([...document.querySelectorAll(selector)].filter(visible));
+    // Moka 主题可能只有动态类名。仅接受紧邻控件、新显示且包含成对男女选项的唯一菜单。
+    const genderLists = () =>
+      [...document.querySelectorAll('ul,div')].filter(
+        (n) =>
+          n.children.length >= 2 &&
+          n.children.length <= 6 &&
+          ['男', '女'].every((g) => [...n.children].some((c) => c.textContent.trim() === g && safe(c))) &&
+          !n.querySelector('input,button,a')
+      );
+    const openedBefore = moka && key === 'gender' ? new Set(genderLists()) : null;
+    function genderMenu() {
+      const rect = e.getBoundingClientRect();
+      const available = genderLists().filter((n) => {
+        const a = n.getBoundingClientRect();
+        return (
+          !openedBefore.has(n) &&
+          a.left < rect.right &&
+          a.right > rect.left &&
+          Math.min(Math.abs(a.top - rect.bottom), Math.abs(a.bottom - rect.top)) < 90
+        );
+      });
+      return available.length === 1 ? available[0] : null;
+    }
     if (
       !safe(root) ||
       selection(e) ||
@@ -221,8 +256,14 @@
         ) || e;
       e.focus({ preventScroll: true });
       if (!popup(e, selector, old)) click(trigger);
-      const getMenu = () => popup(e, selector, old);
-      const find = () => optionIn(getMenu(), value, key, norm);
+      const getMenu = () => popup(e, selector, old) || (moka && key === 'gender' ? genderMenu() : null);
+      const find = () => {
+        const menu = getMenu(),
+          hit = optionIn(menu, value, key, norm);
+        if (hit || !menu || !openedBefore || menu !== genderMenu()) return hit;
+        const opts = [...menu.children].filter((c) => safe(c) && c.textContent.trim() === value);
+        return opts.length === 1 ? opts[0] : null;
+      };
       let option;
       if (date) {
         const calendar = await waitFor(getMenu);

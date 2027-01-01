@@ -224,7 +224,7 @@ function renderRows(rows) {
       }
     }
     if (!row.manual || !items.length) continue;
-    const action = el('button', '', row.state === 'kept' ? '替换' : '指定');
+    const action = el('button', '', row.state !== 'skip' ? '替换' : '指定');
     line.append(action);
     action.onclick = () => {
       const existing = line.nextElementSibling;
@@ -341,13 +341,15 @@ if (!demo)
   $('diagnose').onclick = safe(async () => {
     if (!$('diagPanel').hidden) return hideReport();
     const report = await run('diagnose', compile(blank()));
-    $('diagTitle').textContent = report.site + ' · 检测到 ' + report.fields.length + ' 个选择或只读控件';
+    $('diagTitle').textContent = report.site + ' · 检测到 ' + report.fields.length + ' 个相关控件';
     $('diagList').replaceChildren(
       ...report.fields.map((f) =>
         el(
           'div',
           '',
-          [f.field, f.level, f.type, f.state, f.private ? '按证件类型核对' : ''].filter(Boolean).join(' · ')
+          [f.field, f.level, f.type, f.state, f.hint, f.private ? '按证件类型核对' : '']
+            .filter(Boolean)
+            .join(' · ')
         )
       )
     );
@@ -366,6 +368,7 @@ if (!demo)
   });
 $('fill').onclick = safe(async () => {
   hideReport();
+  if (!demo) $('tracked').hidden = true;
   $('fill').disabled = true;
   try {
     const epoch = generation;
@@ -378,7 +381,7 @@ $('fill').onclick = safe(async () => {
     message('正在匹配并核对表单，请保持页面打开…');
     const mappings = demo ? [] : await workspace.getRules();
     if (epoch !== generation) return;
-    const report = await run('scan', { ...compile(resume, once), mappings });
+    const report = await run('scan', { ...compile(resume, once), mappings, profileId: initialId });
     show(report);
     if (!demo && report.rows?.some((x) => x.state === 'filled')) {
       try {
@@ -430,7 +433,7 @@ if (!items.length && !hasPrivate) message('从「管理简历」开始，或先�
 if (!demo) {
   try {
     const previous = await run('status');
-    if (previous?.rows.length || previous?.undo) show(previous);
+    if (previous?.profileId === selectedProfile.id && (previous.rows.length || previous.undo)) show(previous);
   } catch {
     /* 受限页面在用户点击时提示。 */
   }
