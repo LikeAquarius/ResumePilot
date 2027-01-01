@@ -7,7 +7,7 @@
     <link rel="stylesheet" href="src/popup.css" />
     <link rel="icon" href="assets/logo.svg" />
     <script type="module" src="src/popup.js"></script>
-    <title>简历填充 · 正式版</title>
+    <title>简历填充 · 测试版</title>
   </head>
   <body class="popup">
     <div class="pilot">
@@ -32,6 +32,24 @@
         <select id="profilePicker" aria-label="当前简历"></select
         ><a href="desk.html#profiles" target="_blank" rel="noopener">简历库</a>
       </div>
+      <div class="switcher">
+        <select id="mode" aria-label="填充模式">
+          <option value="hybrid">智能混合模式</option>
+          <option value="normal">普通模式</option>
+          <option value="browser">浏览器控制模式</option>
+        </select>
+        <button id="optionsButton" aria-expanded="false" aria-controls="controlOptions">填充设置</button>
+      </div>
+      <div id="controlOptions" hidden>
+        <p id="modeHint"></p>
+        <div class="toggles">
+          <label><input type="checkbox" checked id="dropdown" />下拉选择</label>
+          <label><input type="checkbox" checked id="dates" />日期选择</label>
+          <label><input type="checkbox" checked id="regions" />地区联动</label>
+          <label><input type="checkbox" checked id="retryAuto" />自动重试</label>
+          <label><input type="checkbox" checked id="review" />延时复核</label>
+        </div>
+      </div>
       <label class="private-toggle" hidden id="privateChoice">
         <input type="checkbox" id="includePrivate" autocomplete="off" />
         <span id="consentLabel">本次填写身份证号</span>
@@ -40,6 +58,13 @@
         <button id="fill" class="primary"><span data-icon="fill"></span>自动填充</button
         ><button id="undo" disabled><span data-icon="undo"></span>撤销</button>
       </div>
+      <div id="controlProgress" hidden>
+        <progress id="meter" max="1"></progress>
+        <div class="control-line">
+          <span id="step"></span><button id="pause">暂停</button><button id="stop">停止</button>
+        </div>
+      </div>
+      <div id="controlLog" hidden role="status"></div>
       <p class="message" id="notice" role="status"></p>
       <div id="tracked" hidden></div>
       <div id="report" hidden>

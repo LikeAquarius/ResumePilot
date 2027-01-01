@@ -23,6 +23,7 @@ if (demo) {
   $('badge').textContent = '虚构资料';
 }
 const panel = document.body.classList.contains('panel');
+let controller;
 let selectedProfile;
 let items,
   tabId,
@@ -31,6 +32,7 @@ let items,
   generation = 0,
   windowId;
 function resetPage() {
+  controller?.reset();
   $('tracked').hidden = true;
   generation++;
   documentToken = undefined;
@@ -47,6 +49,10 @@ if (!demo) {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   tabId = tab?.id;
   windowId = tab?.windowId;
+  controller = await (await import('./control-ui.js')).setup(() => tabId, message);
+  window.addEventListener('resume-report', ({ detail }) => {
+    if (detail.profileId === selectedProfile?.id) show(detail);
+  });
   const pin = $('pin');
   pin.hidden = !chrome.sidePanel?.open;
   if (panel) {
@@ -141,22 +147,31 @@ async function run(action, arg) {
     const files = ['controls', 'engine'].map((name) =>
       decodeURIComponent(new URL('src/' + name + '.js', location.href).pathname.slice(1))
     );
-    await chrome.scripting.executeScript({ target, files });
+    const [doc] = await chrome.scripting.executeScript({ target, files });
+    if (epoch !== generation) throw Error('tab changed');
+    target.documentIds = [doc.documentId];
+    if (action === 'scan') arg.task = await controller.start(doc.documentId, target.tabId);
   }
-  const [output] = await chrome.scripting.executeScript({
-    target,
-    func: (op, payload) => globalThis.resumePilot?.(op, payload),
-    args: [action, arg ?? null],
-  });
-  if (epoch !== generation) throw Error('tab changed');
-  if (!output?.result && action !== 'status') throw Error('page changed');
-  return output?.result;
+  try {
+    if (epoch !== generation) throw Error('tab changed');
+    const [output] = await chrome.scripting.executeScript({
+      target,
+      func: (op, payload) => globalThis.resumePilot?.(op, payload),
+      args: [action, arg ?? null],
+    });
+    if (epoch !== generation) throw Error('tab changed');
+    if (!output?.result && action !== 'status') throw Error('page changed');
+    return output?.result;
+  } finally {
+    if (action === 'scan' && arg.task) await controller.finish(arg.task, target.tabId);
+  }
 }
 function safe(handler) {
   return async () => {
     try {
       await handler();
-    } catch {
+    } catch (err) {
+      if (err.control) return message(err.message, true);
       message(
         panel
           ? '请在目标招聘页点击测试版工具栏图标，再回到侧栏操作。'
@@ -303,6 +318,10 @@ function renderRows(rows) {
 }
 function show(report) {
   if (report.error) return message(report.error, true);
+  if (!demo && report.log) {
+    $('controlLog').hidden = false;
+    $('controlLog').textContent = report.log;
+  }
   documentToken = report.token;
   const { rows, undo } = report;
   const done = rows.filter((x) => x.state !== 'skip').length;
@@ -383,6 +402,7 @@ $('fill').onclick = safe(async () => {
     if (epoch !== generation) return;
     const report = await run('scan', { ...compile(resume, once), mappings, profileId: initialId });
     show(report);
+    if (report.stopped) return;
     if (!demo && report.rows?.some((x) => x.state === 'filled')) {
       try {
         const info = await run('jobInfo', { token: report.token });

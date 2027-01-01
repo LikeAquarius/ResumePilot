@@ -15,6 +15,49 @@
     getComputedStyle(e).visibility !== 'hidden' &&
     !e.closest('[hidden],[inert],[aria-hidden=true]');
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+  let task, stats;
+  const stopped = new Error('任务停止');
+  const send = (op, args = {}) =>
+    chrome.runtime.sendMessage({ channel: 'resume-control', op, key: task.key, ...args });
+  function configure(options) {
+    task = options;
+    stats = { clicks: 0, retries: 0 };
+  }
+  async function check(step, total) {
+    if (!task) return;
+    for (;;) {
+      let state;
+      try {
+        state = await send('check', { step, total });
+      } catch {
+        throw stopped;
+      }
+      if (!state?.running) throw stopped;
+      stats.clicks = state.clicks;
+      if (!state.paused) return;
+      await sleep(125);
+    }
+  }
+  async function finish() {
+    if (task)
+      try {
+        await send('finish');
+      } catch {
+        /* 页面已变化 */
+      }
+    task = undefined;
+  }
+  function log() {
+    if (!task) return '';
+    return [
+      task.mode === 'normal' ? '普通模式' : task.mode === 'browser' ? '浏览器控制' : '智能混合',
+      '浏览器点击 ' + stats.clicks + ' 次',
+      '重试 ' + stats.retries + ' 次',
+      stats.failed ? '调试连接不可用，请手动核对' : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  }
   async function waitFor(read, ms = 900) {
     const end = Date.now() + ms;
     do {
@@ -342,6 +385,12 @@
     }
   }
   globalThis.resumeControls = {
+    configure,
+    check,
+    finish,
+    stopped,
+    log,
+    retry: () => stats.retries++,
     dayFormat,
     host,
     selection,

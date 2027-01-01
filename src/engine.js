@@ -723,14 +723,17 @@
     return fields;
   }
   let busy = false;
-  async function scan({ entries, groups, mappings = [], profileId }) {
+  async function scan({ entries, groups, mappings = [], profileId, task }) {
     if (busy) return { ...result(), message: '正在填写，请稍候' };
     busy = true;
+    widgets.configure(task);
     try {
       lastProfile = profileId;
       rules = mappings;
-      return await execute(entries, groups);
+      const report = await execute(entries, groups, task || {});
+      return { ...report, log: widgets.log() };
     } finally {
+      await widgets.finish();
       rules = [];
       busy = false;
     }
@@ -758,16 +761,24 @@
           [...root.querySelectorAll('[data-record],.record,.experience-item')].filter(shown).length;
         const before = count();
         if (!before || before >= g.count) break;
+        await widgets.check();
+        if (buttons()[0] !== matches[0] || count() !== before) break;
         matches[0].click();
         if (!(await widgets.waitFor(() => count() === before + 1, 900))) break;
       }
     }
   }
-  async function execute(entries, groups) {
+  async function execute(entries, groups, options) {
     targets.clear();
-    await expandGroups(groups);
     records = [];
     rows = [];
+    try {
+      await widgets.check();
+      await expandGroups(groups);
+    } catch (err) {
+      if (err === widgets.stopped) return { ...result(), stopped: true, message: '已停止' };
+      throw err;
+    }
     const fields = inspect(entries, groups);
     const missing = bindGroups(fields, groups, entries);
     const batch = [],
@@ -775,206 +786,257 @@
       verified = [],
       chosen = [];
     let customCount = 0;
-    for (const f of fields) {
-      const { r, row, labels, region, match } = f;
-      let item = f.item;
-      let resolve;
-      if (f.blocked) {
-        row.reason = f.blocked;
-        continue;
-      }
-      if (region && item?.value) {
-        if (!region.index) regions.set(region.box, { next: 0 });
-        if (regions.get(region.box)?.next !== region.index) {
-          row.reason = '请先核对上一级地区';
+    let stopped = false,
+      step = 0;
+    try {
+      for (const f of fields) {
+        await widgets.check(step++, fields.length);
+        const { r, row, labels, region, match } = f;
+        let item = f.item;
+        let resolve;
+        if (f.blocked) {
+          row.reason = f.blocked;
           continue;
         }
-        const parts = widgets.regionParts(item.value);
-        resolve = () => liveRegion(f, groups, entries, parts);
-        if (parts[region.index] && !(await locateRegion(f, resolve, parts[region.index]))) {
-          row.reason = '地区控件已变化或选项未就绪，请核对';
-          continue;
-        }
-      }
-      const e = r.e;
-      if (!allowed(r)) {
-        row.reason = '控件已变化，请重新扫描';
-        continue;
-      }
-      if (
-        e.multiple ||
-        inactive(e) ||
-        (!r.widget &&
-          (!selectable(e) ||
-            ![
-              'text',
-              'tel',
-              'email',
-              'url',
-              'number',
-              'month',
-              'date',
-              'checkbox',
-              'radio',
-              'select-one',
-              'textarea',
-            ].includes(e.type)))
-      ) {
-        row.reason = '只读或暂不支持';
-        continue;
-      }
-      if (identity.test(labels.map(norm).join(' ')) && !['idNumber', 'idType'].includes(item?.key)) {
-        row.reason = '证件字段需明确匹配';
-        continue;
-      }
-      if (item?.key === 'idNumber') {
-        if (item.locked) {
-          row.reason = '如需填写号码，请勾选本次授权';
-          continue;
-        }
-        if (
-          !item.names.some((n) => norm(n) === norm(labels[0])) ||
-          !['text', 'tel'].includes(e.type) ||
-          r.widget
-        ) {
-          row.reason = '证件号码需明确匹配';
-          continue;
-        }
-        if (!item.sensitive && /身份证|idcard/i.test(norm(labels.join(' ')))) {
-          row.reason = '证件类型与身份证字段不符';
-          continue;
-        }
-      }
-      if (item?.pending) {
-        row.reason = item.key === 'period' ? '请核对任职时间' : '请确认工作年限';
-        continue;
-      }
-      if (item?.k === 'education' && item.key === 'end' && (e.type === 'date' || r.widget)) {
-        const exact = entries.find((a) => a.k === item.k && a.i === item.i && a.key === 'graduationDay');
-        if (exact?.value && (!item.value || exact.value.slice(0, 7) === item.value)) item = exact;
-      }
-      row.manual = !r.widget && !['idNumber', 'idType'].includes(item?.key) && !region;
-      if (row.manual) records.push(r);
-      row.editable = ['text', 'textarea', 'tel', 'url', 'email', 'month', 'date', 'number'].includes(e.type);
-      row.limit = e.maxLength;
-      row.suggest = item?.id;
-      let key = item?.key,
-        value = item?.value;
-      if (region && value) {
-        value = widgets.regionParts(value)[region.index];
-        key = 'region';
-        if (!value) {
-          row.reason = '地区信息不完整，请手动选择';
-          continue;
-        }
-      }
-      const before = existing(r);
-      if (before) {
-        row.state = 'kept';
-        row.reason = '已保留原内容';
-        if (region && value) {
-          if (norm(before) === norm(value) || widgets.equivalent(before, value, key))
-            regions.get(region.box).next++;
-          else row.reason = '已保留原地区，下级暂停填写';
-        }
-        continue;
-      }
-      if (!value) {
-        if (match) row.reason = '没有对应资料';
-        continue;
-      }
-      if (key === 'idNumber') {
-        const types = fields.filter((x) => x.match?.key === 'idType' && x.r.e.form === e.form);
-        if (
-          types.length &&
-          (types.length !== 1 ||
-            !types[0].item?.value ||
-            !(
-              norm(existing(types[0].r)) === norm(types[0].item.value) ||
-              widgets.equivalent(existing(types[0].r), types[0].item.value, 'idType')
-            ))
-        ) {
-          row.reason = '请先核对证件类型';
-          continue;
-        }
-      }
-      if (match.uncertain) {
-        row.reason = '匹配依据不足，请人工确认';
-        continue;
-      }
-      if (e.type === 'date' && /^\d{4}-\d{2}$/.test(value)) {
-        row.reason = '仅有年月，请补充具体日期';
-        continue;
-      }
-      if (e.type === 'checkbox' && !e.labels?.length && !e.getAttribute('aria-label')) {
-        row.reason = '复选框需手动确认';
-        continue;
-      }
-      if (r.widget) {
-        let ok = await widgets.choose(e, value, key, norm, resolve).catch(() => false);
-        if (
-          !ok &&
-          !existing(r) &&
-          e.isConnected &&
-          !item.sensitive &&
-          allowed(r) &&
-          !inactive(e) &&
-          (!resolve || resolve() === e) &&
-          !['date', 'birth', 'graduationDay', 'start', 'end'].includes(key)
-        ) {
-          ok = await widgets.choose(e, value, key, norm, resolve).catch(() => false);
-        }
-        if (
-          !ok &&
-          region?.index &&
-          !e.isConnected &&
-          (await locateRegion(f, resolve, value)) &&
-          !existing(r)
-        ) {
-          ok = await widgets.choose(r.e, value, key, norm, resolve).catch(() => false);
-        }
-        if (!ok) {
-          row.reason = '未确认选项，请在网页手动选择';
-          continue;
-        }
-        chosen.push({ r, row, value, key, resolve });
-        customCount++;
-        row.reason = item.title + ' · 在网页修改';
-      } else {
-        let proposal = plan(r, value, key);
-        if (proposal.error && e.tagName === 'SELECT' && !region && !item.sensitive) {
-          for (const wait of [170, 380]) {
-            await new Promise((done) => setTimeout(done, wait));
-            if (!allowed(r) || existing(r)) break;
-            proposal = plan(r, value, key);
-            if (!proposal.error) break;
+        if (region && item?.value) {
+          if (!region.index) regions.set(region.box, { next: 0 });
+          if (regions.get(region.box)?.next !== region.index) {
+            row.reason = '请先核对上一级地区';
+            continue;
+          }
+          const parts = widgets.regionParts(item.value);
+          resolve = () => liveRegion(f, groups, entries, parts);
+          if (parts[region.index] && !(await locateRegion(f, resolve, parts[region.index]))) {
+            row.reason = '地区控件已变化或选项未就绪，请核对';
+            continue;
           }
         }
-        const { next, error } = proposal;
-        if (error) {
-          row.reason = error;
+        const e = r.e;
+        if (!allowed(r)) {
+          row.reason = '控件已变化，请重新扫描';
           continue;
         }
-        if (current(r) === next) {
+        if (
+          e.multiple ||
+          inactive(e) ||
+          (!r.widget &&
+            (!selectable(e) ||
+              ![
+                'text',
+                'tel',
+                'email',
+                'url',
+                'number',
+                'month',
+                'date',
+                'checkbox',
+                'radio',
+                'select-one',
+                'textarea',
+              ].includes(e.type)))
+        ) {
+          row.reason = '只读或暂不支持';
+          continue;
+        }
+        if (identity.test(labels.map(norm).join(' ')) && !['idNumber', 'idType'].includes(item?.key)) {
+          row.reason = '证件字段需明确匹配';
+          continue;
+        }
+        if (item?.key === 'idNumber') {
+          if (item.locked) {
+            row.reason = '如需填写号码，请勾选本次授权';
+            continue;
+          }
+          if (
+            !item.names.some((n) => norm(n) === norm(labels[0])) ||
+            !['text', 'tel'].includes(e.type) ||
+            r.widget
+          ) {
+            row.reason = '证件号码需明确匹配';
+            continue;
+          }
+          if (!item.sensitive && /身份证|idcard/i.test(norm(labels.join(' ')))) {
+            row.reason = '证件类型与身份证字段不符';
+            continue;
+          }
+        }
+        if (item?.pending) {
+          row.reason = item.key === 'period' ? '请核对任职时间' : '请确认工作年限';
+          continue;
+        }
+        if (item?.k === 'education' && item.key === 'end' && (e.type === 'date' || r.widget)) {
+          const exact = entries.find((a) => a.k === item.k && a.i === item.i && a.key === 'graduationDay');
+          if (exact?.value && (!item.value || exact.value.slice(0, 7) === item.value)) item = exact;
+        }
+        row.manual = !r.widget && !['idNumber', 'idType'].includes(item?.key) && !region;
+        if (row.manual) records.push(r);
+        row.editable = ['text', 'textarea', 'tel', 'url', 'email', 'month', 'date', 'number'].includes(
+          e.type
+        );
+        row.limit = e.maxLength;
+        row.suggest = item?.id;
+        let key = item?.key,
+          value = item?.value;
+        if (region && value) {
+          value = widgets.regionParts(value)[region.index];
+          key = 'region';
+          if (!value) {
+            row.reason = '地区信息不完整，请手动选择';
+            continue;
+          }
+        }
+        const before = existing(r);
+        if (before) {
           row.state = 'kept';
-          row.reason = '内容已一致';
+          row.reason = '已保留原内容';
+          if (region && value) {
+            if (norm(before) === norm(value) || widgets.equivalent(before, value, key))
+              regions.get(region.box).next++;
+            else row.reason = '已保留原地区，下级暂停填写';
+          }
           continue;
         }
-        const change = apply(r, next);
-        if (!change) {
-          row.reason = '网页未接受，请手动填写';
+        if (!value) {
+          if (match) row.reason = '没有对应资料';
           continue;
         }
-        batch.push(change);
-        verified.push({ r, row, change, display: existing(r), resolve, value });
-        row.reason = item.title + (match?.learned ? ' · 词库' : '');
+        if (key === 'idNumber') {
+          const types = fields.filter((x) => x.match?.key === 'idType' && x.r.e.form === e.form);
+          if (
+            types.length &&
+            (types.length !== 1 ||
+              !types[0].item?.value ||
+              !(
+                norm(existing(types[0].r)) === norm(types[0].item.value) ||
+                widgets.equivalent(existing(types[0].r), types[0].item.value, 'idType')
+              ))
+          ) {
+            row.reason = '请先核对证件类型';
+            continue;
+          }
+        }
+        if (match.uncertain) {
+          row.reason = '匹配依据不足，请人工确认';
+          continue;
+        }
+        if (e.type === 'date' && /^\d{4}-\d{2}$/.test(value)) {
+          row.reason = '仅有年月，请补充具体日期';
+          continue;
+        }
+        if (e.type === 'checkbox' && !e.labels?.length && !e.getAttribute('aria-label')) {
+          row.reason = '复选框需手动确认';
+          continue;
+        }
+        const dateField =
+          ['date', 'birth', 'graduationDay', 'start', 'end'].includes(key) ||
+          ['date', 'month'].includes(e.type);
+        if (
+          (region && options.regions === false) ||
+          (dateField && options.dates === false) ||
+          (!region && !dateField && (r.widget || e.tagName === 'SELECT') && options.dropdown === false)
+        ) {
+          row.reason = '本次设置已跳过';
+          continue;
+        }
+        if (r.widget) {
+          let ok = await widgets.choose(e, value, key, norm, resolve).catch(() => false);
+          if (
+            options.retryAuto !== false &&
+            !ok &&
+            !existing(r) &&
+            e.isConnected &&
+            !item.sensitive &&
+            allowed(r) &&
+            !inactive(e) &&
+            (!resolve || resolve() === e) &&
+            !['date', 'birth', 'graduationDay', 'start', 'end'].includes(key)
+          ) {
+            await widgets.check();
+            widgets.retry();
+            ok = await widgets.choose(e, value, key, norm, resolve).catch(() => false);
+          }
+          if (
+            options.retryAuto !== false &&
+            !ok &&
+            region?.index &&
+            !e.isConnected &&
+            (await locateRegion(f, resolve, value)) &&
+            !existing(r)
+          ) {
+            await widgets.check();
+            widgets.retry();
+            ok = await widgets.choose(r.e, value, key, norm, resolve).catch(() => false);
+          }
+          if (!ok) {
+            row.reason = '未确认选项，请在网页手动选择';
+            continue;
+          }
+          chosen.push({ r, row, value, key, resolve });
+          customCount++;
+          row.reason = item.title + ' · 在网页修改';
+        } else {
+          let proposal = plan(r, value, key);
+          if (
+            options.retryAuto !== false &&
+            proposal.error &&
+            e.tagName === 'SELECT' &&
+            !region &&
+            !item.sensitive
+          ) {
+            for (const wait of [170, 380]) {
+              await new Promise((done) => setTimeout(done, wait));
+              await widgets.check();
+              widgets.retry();
+              if (!allowed(r) || existing(r)) break;
+              proposal = plan(r, value, key);
+              if (!proposal.error) break;
+            }
+          }
+          const { next, error } = proposal;
+          if (error) {
+            row.reason = error;
+            continue;
+          }
+          if (current(r) === next) {
+            row.state = 'kept';
+            row.reason = '内容已一致';
+            continue;
+          }
+          if (options.key) {
+            await widgets.check();
+            if (
+              !allowed(r) ||
+              inactive(e) ||
+              existing(r) ||
+              (resolve && resolve() !== e) ||
+              plan(r, value, key).next !== next
+            ) {
+              row.reason = '控件或内容已变化，请核对';
+              continue;
+            }
+          }
+          const change = apply(r, next);
+          if (!change) {
+            row.reason = '网页未接受，请手动填写';
+            continue;
+          }
+          batch.push(change);
+          verified.push({ r, row, change, display: existing(r), resolve, value });
+          row.reason = item.title + (match?.learned ? ' · 词库' : '');
+        }
+        row.state = 'filled';
+        row.manual = !!row.learn && !r.widget;
+        if (region) regions.get(region.box).next++;
       }
-      row.state = 'filled';
-      row.manual = !!row.learn && !r.widget;
-      if (region) regions.get(region.box).next++;
+      await widgets.check(fields.length, fields.length);
+    } catch (err) {
+      if (err !== widgets.stopped) throw err;
+      stopped = true;
+      for (const { row } of fields) if (row.state === 'skip' && !row.reason) row.reason = '任务停止';
     }
     rows.push(...missing);
-    if (verified.length || chosen.length) await new Promise((done) => setTimeout(done, 160));
+    if (verified.length || chosen.length)
+      await new Promise((done) => setTimeout(done, options.key && options.review && !stopped ? 350 : 160));
     for (const { r, row, value, key, resolve } of chosen) {
       const live = resolve ? resolve() : r.e;
       const text = live?.isConnected ? widgets.selection(live) : '';
@@ -1033,11 +1095,14 @@
     commit(valid);
     return {
       ...result(),
-      message: !rows.length
-        ? '未找到可见表单，请打开填写页面后重试。'
-        : customCount
-          ? '已选 ' + customCount + ' 个自定义控件，撤销仅恢复原生控件。'
-          : '',
+      stopped,
+      message: stopped
+        ? '任务已停止，已填内容保留，请核对。'
+        : !rows.length
+          ? '未找到可见表单，请打开填写页面后重试。'
+          : customCount
+            ? '已选 ' + customCount + ' 个自定义控件，撤销仅恢复原生控件。'
+            : '',
     };
   }
   function locate({ id }) {
