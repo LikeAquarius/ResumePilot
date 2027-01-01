@@ -40,11 +40,13 @@
   const captionSelector =
     ':scope > legend,:scope > .label,:scope > .form-label,:scope > label,:scope > .ant-form-item-label,:scope > .el-form-item__label,:scope > .form-item-label,:scope > .field-label,:scope > .title,:scope > [class*="-label"],:scope > [class*="Label_"]';
   const heading = 'legend,h1,h2,h3,h4,h5,h6,[role=heading],.section-title,.form-title';
+  const targets = new Map();
+  const token = crypto.randomUUID?.() || String(Math.random());
   let records = [],
     rows = [],
     changes = [],
     sequence = 0;
-  const result = () => ({ rows, undo: changes.length });
+  const result = () => ({ rows, token, undo: changes.length });
   const kind = (e) => e.type;
   const shown = (e) =>
     e.isConnected &&
@@ -612,6 +614,9 @@
         reason: '未找到明确匹配',
         required: e.required || e.getAttribute('aria-required') === 'true',
       };
+      targets.set(row.id, r);
+      row.kind = widget ? '选择器' : radio ? '单选' : e.tagName === 'SELECT' ? '下拉' : '输入框';
+      row.candidate = match?.title;
       rows.push(row);
       if (!allowed(r)) {
         row.reason = '受保护，已跳过';
@@ -678,6 +683,7 @@
     }
   }
   async function execute(entries, groups) {
+    targets.clear();
     await expandGroups(groups);
     records = [];
     rows = [];
@@ -685,7 +691,8 @@
     const missing = bindGroups(fields, groups, entries);
     const batch = [],
       regions = new Map(),
-      verified = [];
+      verified = [],
+      chosen = [];
     let customCount = 0;
     for (const f of fields) {
       const { r, row, labels, region, match } = f;
@@ -826,6 +833,18 @@
         let ok = await widgets.choose(e, value, key, norm, resolve).catch(() => false);
         if (
           !ok &&
+          !existing(r) &&
+          e.isConnected &&
+          !item.sensitive &&
+          allowed(r) &&
+          !inactive(e) &&
+          (!resolve || resolve() === e) &&
+          !['date', 'birth', 'graduationDay', 'start', 'end'].includes(key)
+        ) {
+          ok = await widgets.choose(e, value, key, norm, resolve).catch(() => false);
+        }
+        if (
+          !ok &&
           region?.index &&
           !e.isConnected &&
           (await locateRegion(f, resolve, value)) &&
@@ -837,10 +856,20 @@
           row.reason = '未确认选项，请在网页手动选择';
           continue;
         }
+        chosen.push({ r, row, value, key, resolve });
         customCount++;
         row.reason = item.title + ' · 在网页修改';
       } else {
-        const { next, error } = plan(r, value, key);
+        let proposal = plan(r, value, key);
+        if (proposal.error && e.tagName === 'SELECT' && !region && !item.sensitive) {
+          for (const wait of [170, 380]) {
+            await new Promise((done) => setTimeout(done, wait));
+            if (!allowed(r) || existing(r)) break;
+            proposal = plan(r, value, key);
+            if (!proposal.error) break;
+          }
+        }
+        const { next, error } = proposal;
         if (error) {
           row.reason = error;
           continue;
@@ -864,7 +893,23 @@
       if (region) regions.get(region.box).next++;
     }
     rows.push(...missing);
-    if (verified.length) await new Promise((done) => setTimeout(done, 90));
+    if (verified.length || chosen.length) await new Promise((done) => setTimeout(done, 160));
+    for (const { r, row, value, key, resolve } of chosen) {
+      const live = resolve ? resolve() : r.e;
+      const text = live?.isConnected ? widgets.selection(live) : '';
+      if (
+        !text ||
+        !(
+          norm(text) === norm(value) ||
+          widgets.equivalent(text, value, key) ||
+          widgets.dayFormat(text) === value
+        )
+      ) {
+        row.state = 'skip';
+        row.reason = '网页重置了选择，请核对';
+        customCount--;
+      } else r.e = live;
+    }
     for (const { r, row, change, display, resolve, value } of verified) {
       if (resolve && !r.e.isConnected) {
         change.edited = true;
@@ -879,6 +924,23 @@
         change.edited = true;
         row.state = 'skip';
         row.reason = '网页重置了内容，请核对';
+      }
+    }
+    for (const f of fields) {
+      const { r, row, item, region } = f;
+      if (
+        row.state === 'skip' &&
+        item?.value &&
+        !item.sensitive &&
+        !region &&
+        !f.blocked &&
+        !item.uncertain &&
+        /未确认选项|网页重置|没有唯一匹配|网页未接受/.test(row.reason) &&
+        r.e.isConnected
+      ) {
+        row.retry = item.id;
+        r.retryName = f.labels[0];
+        r.retryKey = item.key;
       }
     }
     const valid = batch.filter((c) => !c.edited);
@@ -896,6 +958,59 @@
           ? '已选 ' + customCount + ' 个自定义控件，撤销仅恢复原生控件。'
           : '',
     };
+  }
+  function locate({ id }) {
+    const n = targets.get(id)?.e;
+    if (!n?.isConnected) return { error: '页面已更新，请重新扫描' };
+    const box = widgets.host(n) || n;
+    box.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    box.animate(
+      [
+        { outline: '3px solid #e75c14', outlineOffset: '4px' },
+        { outline: '3px solid transparent', outlineOffset: '7px' },
+      ],
+      2100
+    );
+    return { ok: true };
+  }
+  async function retry({ id, entry }) {
+    const row = rows.find((x) => x.id === id),
+      r = targets.get(id);
+    if (
+      busy ||
+      !r ||
+      !entry?.value ||
+      entry.id !== row?.retry ||
+      entry.key !== r.retryKey ||
+      entry.sensitive ||
+      !allowed(r) ||
+      existing(r) ||
+      inactive(r.e) ||
+      names(r.e, r.radio)[0] !== r.retryName
+    )
+      return { error: '字段已变化或已有内容，请重新扫描' };
+    busy = true;
+    try {
+      if (r.widget) {
+        if (!(await widgets.choose(r.e, entry.value, entry.key, norm)))
+          return { error: '仍未确认选择，请手动核对' };
+      } else {
+        const { next, error } = plan(r, entry.value, entry.key);
+        if (error) return { error };
+        const change = apply(r, next);
+        if (!change) return { error: '网页未接受' };
+        await new Promise((done) => setTimeout(done, 180));
+        if (change.edited || !r.e.isConnected || current(r) !== next) {
+          change.release();
+          return { error: '网页重置了内容' };
+        }
+        commit([change]);
+      }
+      Object.assign(row, { state: 'filled', reason: '重试成功', retry: null, manual: false });
+      return result();
+    } finally {
+      busy = false;
+    }
   }
   function manual({ id, value, confirm }) {
     const r = records.find((a) => a.id === id);
@@ -956,5 +1071,8 @@
     }
     return { site, fields };
   }
-  globalThis.resumePilot = (action, arg) => ({ scan, undo, manual, diagnose, status: result })[action](arg);
+  globalThis.resumePilot = (action, arg) => {
+    if (arg?.token && arg.token !== token) return { error: '当前页面已变化，请重新扫描' };
+    return { scan, undo, manual, diagnose, locate, retry, status: result }[action](arg);
+  };
 })();

@@ -21,7 +21,7 @@ if (demo) {
   $('demo').hidden = true;
   $('badge').textContent = '虚构资料';
 }
-let items, tabId, hasPrivate;
+let items, tabId, hasPrivate, documentToken;
 if (!demo) {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   tabId = tab?.id;
@@ -52,6 +52,7 @@ function message(text = '', error = false) {
   $('notice').classList.toggle('error', error);
 }
 async function run(action, arg) {
+  if (['manual', 'undo', 'locate', 'retry'].includes(action)) arg = { ...arg, token: documentToken };
   if (demo) return globalThis.resumePilot(action, arg);
   const target = { tabId };
   if (action === 'scan' || action === 'diagnose') {
@@ -105,6 +106,30 @@ function renderRows(rows) {
     );
     line.append(info);
     list.append(line);
+    if (row.id && !demo) {
+      const locate = el('button', 'jump', '定位');
+      locate.title = [row.kind, row.candidate].filter(Boolean).join(' · ');
+      locate.onclick = safe(async () => {
+        const reply = await run('locate', { id: row.id });
+        if (reply.error) message(reply.error, true);
+      });
+      line.append(locate);
+      if (row.retry) {
+        const retry = el('button', '', '重试');
+        retry.onclick = safe(async () => {
+          retry.disabled = true;
+          try {
+            const entry = items.find((x) => x.id === row.retry);
+            const reply = await run('retry', { id: row.id, entry });
+            if (reply.error) return message(reply.error, true);
+            show(reply);
+          } finally {
+            retry.disabled = false;
+          }
+        });
+        line.append(retry);
+      }
+    }
     if (!row.manual || !items.length) continue;
     const action = el('button', '', row.state === 'kept' ? '替换' : '指定');
     line.append(action);
@@ -151,8 +176,15 @@ function renderRows(rows) {
   if (!rows.length) list.append(el('p', '', '没有此类字段'));
 }
 function show(report) {
+  if (report.error) return message(report.error, true);
+  documentToken = report.token;
   const { rows, undo } = report;
-  message(report.message);
+  const done = rows.filter((x) => x.state !== 'skip').length;
+  message(
+    [rows.length && !demo ? '已填写或保留 ' + done + ' / ' + rows.length + ' 项' : '', report.message]
+      .filter(Boolean)
+      .join(' · ')
+  );
   $('undo').disabled = !undo;
   $('report').hidden = !rows.length;
   $('tabs').replaceChildren();
