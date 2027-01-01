@@ -77,6 +77,16 @@
         <p>仅记录控件类型、匹配与状态，不含填写值或网址。</p>
         <button id="downloadDiag">保存脱敏报告</button>
       </section>
+      <details id="attachments">
+        <summary>简历附件 <span id="fileCount"></span></summary>
+        <p>附件仅保存在本机测试版，所有简历共用。每次上传单独确认。</p>
+        <div class="control-line">
+          <input type="file" id="pickFile" accept=".pdf,.doc,.docx" hidden />
+          <button id="saveFile">添加附件</button><span>PDF / Word · 单份 ≤ 10 MB</span>
+        </div>
+        <div id="fileList"></div>
+        <p role="status" id="fileNotice"></p>
+      </details>
       <div class="foot">
         <a href="desk.html#rules" target="_blank" rel="noopener">词库</a>
         <a href="desk.html#jobs" target="_blank" rel="noopener">投递记录</a>

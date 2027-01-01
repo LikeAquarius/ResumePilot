@@ -133,6 +133,45 @@ async function main() {
     await job.waitForFunction(() => !document.getElementById('nm').value);
     assert.deepEqual(errors, []);
     console.log('通过：浏览器可信事件、混合重试、日期、省市联动、暂停继续、停止撤销及禁止提交');
+    await job.setContent(
+      '<label>简历上传<input type=file hidden accept=".pdf" id=attachment></label><label>照片<input type=file id=photo></label>'
+    );
+    await p.click('#attachments summary');
+    await p.setInputFiles('#pickFile', {
+      name: '示例.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from('%PDF-FIXTURE'),
+    });
+    await p.locator('#fileList span').waitFor();
+    await p.reload();
+    await p.waitForSelector('#profilePicker option', { state: 'attached' });
+    await p.click('#attachments summary');
+    const send = p.getByRole('button', { name: '上传', exact: true });
+    await send.click();
+    await p.locator('dialog[open]').waitFor();
+    assert.match(await p.innerText('#detail'), /one.example.test.*示例.pdf/);
+    await p.click('button[value=cancel]');
+    const count = () => job.locator('#attachment').evaluate((input) => input.files.length);
+    assert.equal(await count(), 0);
+    await send.click();
+    await p.locator('dialog[open]').waitFor();
+    await job.locator('#attachment').evaluate((input) => input.replaceWith(input.cloneNode()));
+    await p.click('#accept');
+    await p.locator('#fileNotice').filter({ hasText: '控件已变化' }).waitFor();
+    assert.equal(await count(), 0);
+    await send.click();
+    await p.click('#accept');
+    await p.locator('#fileNotice').filter({ hasText: '已交给网页' }).waitFor();
+    assert.equal(await count(), 1);
+    assert.equal(await job.locator('#photo').evaluate((input) => input.files.length), 0);
+    assert.equal(await job.locator('#attachment').evaluate((input) => input.files[0].text()), '%PDF-FIXTURE');
+    await send.click();
+    await p.locator('#fileNotice').filter({ hasText: '未覆盖' }).waitFor();
+    await p.locator('#fileList button').last().click();
+    await p.click('#accept');
+    await p.locator('#fileList span').waitFor({ state: 'detached' });
+    assert.deepEqual(errors, []);
+    console.log('通过：附件本地持久化、取消、目标更换拦截、单次授权、保留文件与删除');
   } finally {
     await ctx.close();
     fs.rmSync(dir, { recursive: true, force: true });

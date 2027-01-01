@@ -11,7 +11,7 @@ export async function setup(tab, message) {
   $('mode').value = Object.hasOwn(hints, saved.mode) ? saved.mode : 'hybrid';
   $('modeHint').textContent = hints[$('mode').value];
   for (const k of ['mode', ...names]) {
-    if (k !== 'mode') $('' + k).checked = saved[k] !== false;
+    if (k !== 'mode') $(k).checked = saved[k] !== false;
     $(k).onchange = () => {
       $('modeHint').textContent = hints[$('mode').value];
       chrome.storage.local.set({ controlSettings: read() }).catch(() => message('设置未保存', true));

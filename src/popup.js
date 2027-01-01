@@ -50,6 +50,7 @@ if (!demo) {
   tabId = tab?.id;
   windowId = tab?.windowId;
   controller = await (await import('./control-ui.js')).setup(() => tabId, message);
+  (await import('./attachments.js')).setup(() => ({ tabId, generation }));
   window.addEventListener('resume-report', ({ detail }) => {
     if (detail.profileId === selectedProfile?.id) show(detail);
   });

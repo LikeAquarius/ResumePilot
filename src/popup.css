@@ -1,3 +1,41 @@
+#attachments {
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--muted);
+}
+#attachments summary {
+  cursor: pointer;
+  color: var(--green);
+  font-size: 13px;
+  padding: 9px 0;
+  font-weight: 600;
+}
+#attachments .control-line {
+  margin: 7px 0;
+}
+#attachments button {
+  font-size: 12px;
+  padding: 4px 8px;
+  min-height: 30px;
+}
+#fileList span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: #192f2c;
+}
+#fileList small {
+  display: block;
+  color: var(--muted);
+}
+#detail,
+#fileNotice {
+  overflow-wrap: anywhere;
+}
+#fileNotice {
+  color: var(--green);
+}
 #controlOptions,
 #controlProgress {
   padding: 10px 12px;
