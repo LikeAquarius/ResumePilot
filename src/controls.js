@@ -2,8 +2,9 @@
 (() => {
   if (globalThis.resumeControls) return;
   const listSelector =
-    '[role=listbox],.ant-select-dropdown,.el-select-dropdown,.rc-select-dropdown,.ant-select-dropdown-menu';
-  const calendars = '.ant-calendar,.ant-picker-dropdown,.el-picker-panel,[role=dialog][aria-label*="日期"]';
+    '[role=listbox],.ant-select-dropdown,.el-select-dropdown,.rc-select-dropdown,.ant-select-dropdown-menu,.select-dropdown,.dropdown-menu,.arco-select-popup,.semi-select-option-list,.ant-cascader-menus,.ivu-select-dropdown';
+  const calendars =
+    '.ant-calendar,.ant-picker-dropdown,.el-picker-panel,.ivu-date-picker-panel,.arco-picker-container,.date-picker-popup,[role=dialog][aria-label*="日期"]';
   const visible = (e) =>
     !!e?.isConnected &&
     !!e.getClientRects().length &&
@@ -22,7 +23,7 @@
   function host(e) {
     if (e.tagName === 'SELECT') return null;
     const outer = e.closest(
-      '.ant-select,.ant-calendar-picker,.ant-picker,.el-select,.el-date-editor,.rc-select'
+      '.ant-select,.ant-calendar-picker,.ant-picker,.el-select,.el-date-editor,.rc-select,.arco-select,.semi-select,.ivu-select,.select-wrapper,.date-picker-wrapper'
     );
     return (
       outer ||
@@ -33,7 +34,7 @@
   function selection(e) {
     const parent = host(e);
     const selected = parent?.querySelector(
-      '.ant-select-selection-item,.ant-select-selection-selected-value,.el-select__selected-item:not(.is-transparent):not(.el-select__placeholder),.rc-select-selection-item,[data-selected-label]'
+      '.ant-select-selection-item,.ant-select-selection-selected-value,.el-select__selected-item:not(.is-transparent):not(.el-select__placeholder), .rc-select-selection-item,.ivu-select-selected-value,.arco-select-view-value,.semi-select-selection-text,[data-selected-label]'
     );
     return (
       selected?.textContent ||
@@ -82,7 +83,7 @@
     return (
       visible(e) &&
       !e.closest(
-        'a,[disabled],[aria-disabled=true],.is-disabled,.ant-select-item-option-disabled,.ant-select-dropdown-menu-item-disabled,.ant-picker-cell-disabled,.ant-calendar-disabled-cell,button[type=submit],input[type=submit]'
+        'a,[disabled],[aria-disabled=true],.is-disabled,.ant-select-item-option-disabled,.ant-select-dropdown-menu-item-disabled,.ant-picker-cell-disabled,.ant-calendar-disabled-cell,.el-date-table td.disabled,.disabled,.arco-select-option-disabled,button[type=submit],input[type=submit]'
       ) &&
       !(e.closest('button')?.type === 'submit' && e.closest('button')?.form)
     );
@@ -129,11 +130,28 @@
       );
       const date = (el) =>
         dayFormat(el.dataset.date || el.getAttribute('title') || el.getAttribute('aria-label') || '');
+      const headers = [
+        ...menu.querySelectorAll(
+          '.el-date-picker__header-label,.ivu-date-picker-header-label,.calendar-title'
+        ),
+      ]
+        .map((n) => n.textContent)
+        .join('')
+        .replace(/\s/g, '');
+      const ym = headers.match(/^(\d{4})年(\d{1,2})月$/);
+      if (ym && value.length === 10 && +ym[1] === +value.slice(0, 4) && +ym[2] === +value.slice(5, 7)) {
+        const day = [
+          ...menu.querySelectorAll(
+            'td.available,.ivu-date-picker-cells-cell:not([class*="prev-month"],[class*="next-month"],[class*="disabled"])'
+          ),
+        ].filter((n) => safe(n) && +n.textContent === +value.slice(-2));
+        if (day.length === 1) return day[0];
+      }
       const choices = cells.filter((el) => date(el) === value);
       if (choices.length === 1) return choices[0];
       const days = cells.map(date).filter((s) => /^\d{4}-\d{2}-\d{2}$/.test(s));
-      if (days.length < 20 || n === 70 || value.length === 7) break;
-      const current = month(days[Math.floor(days.length / 2)]);
+      if ((!ym && days.length < 20) || n === 70 || value.length === 7) break;
+      const current = ym ? +ym[1] * 12 + +ym[2] : month(days[Math.floor(days.length / 2)]);
       const diff = month(value) - current;
       if (!diff || current === previous) break;
       previous = current;
@@ -141,16 +159,16 @@
         Math.abs(diff) >= 12 &&
         menu.querySelector(
           diff < 0
-            ? '.ant-picker-header-super-prev-btn,.ant-calendar-prev-year-btn,[aria-label="上一年"]'
-            : '.ant-picker-header-super-next-btn,.ant-calendar-next-year-btn,[aria-label="下一年"]'
+            ? '.el-picker-panel__icon-btn.d-arrow-left,.ant-picker-header-super-prev-btn,.ant-calendar-prev-year-btn,[aria-label="上一年"]'
+            : '.el-picker-panel__icon-btn.d-arrow-right,.ant-picker-header-super-next-btn,.ant-calendar-next-year-btn,[aria-label="下一年"]'
         );
       if (!year && Math.abs(diff) > 24) break;
       const move =
         year ||
         menu.querySelector(
           diff < 0
-            ? '.ant-picker-header-prev-btn,.ant-calendar-prev-month-btn,[aria-label="上个月"]'
-            : '.ant-picker-header-next-btn,.ant-calendar-next-month-btn,[aria-label="下个月"]'
+            ? '.el-picker-panel__icon-btn.arrow-left,.ant-picker-header-prev-btn,.ant-calendar-prev-month-btn,[aria-label="上个月"]'
+            : '.el-picker-panel__icon-btn.arrow-right,.ant-picker-header-next-btn,.ant-calendar-next-month-btn,[aria-label="下个月"]'
         );
       if (
         !move ||
@@ -166,7 +184,7 @@
     if (!menu || menu.getAttribute('aria-multiselectable') === 'true') return;
     const candidates = [
       ...menu.querySelectorAll(
-        '[role=option],.ant-select-item-option,.ant-select-dropdown-menu-item,.el-select-dropdown__item,.rc-select-item-option'
+        '[role=option],.ant-select-item-option,.ant-select-dropdown-menu-item,.el-select-dropdown__item,.rc-select-item-option,.select-option,.ivu-select-item,.arco-select-option,.semi-select-option,.dropdown-menu > li:not(:has(a,button))'
       ),
     ].filter(safe);
     const found = matching(candidates, (o) => o.textContent.trim(), value, key, norm);
@@ -199,7 +217,7 @@
     try {
       const trigger =
         root.querySelector(
-          '.ant-select-selector,.ant-select-selection,.el-select__wrapper,.rc-select-selector'
+          '.ant-select-selector,.ant-select-selection,.el-select__wrapper,.rc-select-selector,.arco-select-view,.ivu-select-selection'
         ) || e;
       e.focus({ preventScroll: true });
       if (!popup(e, selector, old)) click(trigger);
@@ -283,6 +301,7 @@
     }
   }
   globalThis.resumeControls = {
+    dayFormat,
     host,
     selection,
     regionParts,

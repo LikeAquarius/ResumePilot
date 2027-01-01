@@ -16,11 +16,29 @@
   const identity = /身份证|证件号|证件类型|idcard|idnumber|documentnumber/i;
   const thirdParty =
     /紧急|推荐人|父亲|母亲|家属|联系人姓名|证明人|监护人|亲属|家庭成员|emergency|reference|guardian/i;
+  const site =
+    [
+      ['Hotjob', /(^|\.)hotjob\.cn$/],
+      ['北森', /(^|\.)(beisen\.com|zhiye\.com)$/],
+      ['Moka', /(^|\.)mokahr\.com$/],
+      ['国聘', /(^|\.)iguopin\.com$/],
+      ['BOSS', /(^|\.)zhipin\.com$/],
+      ['福瑞泰克', /(^|\.)freetech(-intelligent)?\.(cn|com)$/],
+    ].find(([, pattern]) => pattern.test(location.hostname))?.[0] || '通用';
+  const siteBoxes = {
+    Hotjob: '.ant-row,.formItemWrap',
+    北森: '.ats-form-item,.beisen-form-item',
+    Moka: '[class*="FormItem_"],[class*="formItem-"]',
+    国聘: '.layui-form-item',
+    BOSS: '.form-item-wrap,.resume-item',
+    福瑞泰克: '.input-item,.form-block',
+  };
   const selectors = 'input,select,textarea,[role=combobox]:not(button,a,select,textarea)';
   const fieldBox =
-    '.form-item,.form-group,.field,.ant-form-item,.el-form-item,.formItem,.form-row,.form-group-item,[data-field]';
+    '.form-item,.form-group,.field,.ant-form-item,.el-form-item,.formItem,.form-row,.form-group-item,[data-field],.input-group,.form-field,.arco-form-item,.ivu-form-item,.semi-form-field' +
+    (siteBoxes[site] ? ',' + siteBoxes[site] : '');
   const captionSelector =
-    ':scope > legend,:scope > .label,:scope > .form-label,:scope > label,:scope > .ant-form-item-label,:scope > .el-form-item__label,:scope > .form-item-label';
+    ':scope > legend,:scope > .label,:scope > .form-label,:scope > label,:scope > .ant-form-item-label,:scope > .el-form-item__label,:scope > .form-item-label,:scope > .field-label,:scope > .title,:scope > [class*="-label"],:scope > [class*="Label_"]';
   const heading = 'legend,h1,h2,h3,h4,h5,h6,[role=heading],.section-title,.form-title';
   let records = [],
     rows = [],
@@ -631,7 +649,36 @@
       busy = false;
     }
   }
+  // 仅处理唯一的、明确标注经历类别且不会提交表单的添加按钮，逐次等待新控件出现。
+  async function expandGroups(groups) {
+    for (const g of Object.values(groups)) {
+      if (g.count < 2) continue;
+      const buttons = () =>
+        [...document.querySelectorAll('button[type=button]')].filter(
+          (b) =>
+            shown(b) &&
+            !inactive(b) &&
+            !b.closest('a,[role=dialog],[role=listbox]') &&
+            ['新增', '添加', '再添加一段'].some(
+              (prefix) => norm(label(b)).replace(/^\+/, '') === prefix + norm(g.title)
+            )
+        );
+      for (let i = 0; i < Math.min(g.count - 1, 8); i++) {
+        const matches = buttons();
+        if (matches.length !== 1) break;
+        const root = matches[0].closest('section,fieldset,[data-section],article');
+        if (!root || !norm(label(root.querySelector(heading))).includes(norm(g.title))) break;
+        const count = () =>
+          [...root.querySelectorAll('[data-record],.record,.experience-item')].filter(shown).length;
+        const before = count();
+        if (!before || before >= g.count) break;
+        matches[0].click();
+        if (!(await widgets.waitFor(() => count() === before + 1, 900))) break;
+      }
+    }
+  }
   async function execute(entries, groups) {
+    await expandGroups(groups);
     records = [];
     rows = [];
     const fields = inspect(entries, groups);
@@ -907,7 +954,7 @@
         ),
       });
     }
-    return { site: /(^|\.)hotjob\.cn$/i.test(location.hostname) ? 'Hotjob' : '通用', fields };
+    return { site, fields };
   }
   globalThis.resumePilot = (action, arg) => ({ scan, undo, manual, diagnose, status: result })[action](arg);
 })();
