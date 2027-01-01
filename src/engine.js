@@ -6,6 +6,7 @@
     String(s ?? '')
       .toLowerCase()
       .normalize('NFKC')
+      .replace(/\s*\((年龄|年月|年月日|email|e-mail|必填|yyyy[-/]mm(?:[-/]dd)?)\)\s*[*]?\s*$/i, '')
       .replace(/^\s*[*]*\s*(请填写|请输入|请选择|请提供|请)?(您的|你的)?/, '')
       .replace(/\s*[(【\[]?必填项?[)】\]]?$/, '')
       .replace(/[\s*：:./_\-()（）【】\[\]]/g, '');
@@ -41,6 +42,45 @@
     copy?.querySelectorAll('input,textarea,select,button,script,style').forEach((x) => x.remove());
     return labelText(copy);
   }
+  function autocompleteHint(e) {
+    // 仅在普通姓名、邮箱有独立标签时，忽略网站为防浏览器提示设置的 new-password。
+    if (
+      e.autocomplete === 'new-password' &&
+      ['text', 'email'].includes(e.type) &&
+      [label(e.labels?.[0]), e.placeholder, e.getAttribute('aria-label')].some((t) =>
+        /^(姓名|真实姓名|中文姓名|电子邮箱|邮箱|email)$/.test(norm(t))
+      )
+    )
+      return '';
+    return e.getAttribute('autocomplete');
+  }
+  function nearCaption(e) {
+    for (
+      let n = e, depth = 0;
+      n?.parentElement && depth < 6 && n.parentElement !== document.body;
+      n = n.parentElement, depth++
+    ) {
+      const prev = n.previousElementSibling;
+      if (
+        prev &&
+        prev.matches('label,div,p,span,th,dt,strong,b') &&
+        !prev.querySelector(selectors + ',button,a') &&
+        !prev.matches(selectors) &&
+        widgets.visible(prev)
+      ) {
+        const t = label(prev);
+        if (
+          t &&
+          t.length <= 32 &&
+          !/^([+]\d+|请选择|请输入)$/.test(t) &&
+          !prev.matches('[role=option],.ant-select-selection-item')
+        )
+          return t;
+      }
+      if (n.parentElement.querySelectorAll(selectors).length > 1) break;
+    }
+    return '';
+  }
   function names(e, radio) {
     const explicit = (e.getAttribute('aria-labelledby') || '')
       .split(/\s+/)
@@ -73,14 +113,17 @@
           !radio && !linked && near?.matches(fieldBox) && near.querySelectorAll(selectors).length === 1
             ? outer
             : '',
+          !radio && !norm(e.placeholder) ? nearCaption(e) : '',
           !radio ? e.placeholder : '',
           !radio ? pickerHint : '',
           !radio && !linked ? outer : '',
           e.name,
           e.id,
-          e.getAttribute('autocomplete'),
+          autocompleteHint(e),
           e.type === 'tel' || e.type === 'email' ? e.type : '',
-        ].filter(Boolean)
+        ].filter(
+          (t) => t && !/^(请选择|请输入|请选择或输入|请填写|select|choose|[+]\d{1,4})$/i.test(t.trim())
+        )
       ),
     ];
   }
@@ -135,7 +178,14 @@
         (n) =>
           shown(n) &&
           !denied.test(
-            [n.name, n.id, n.placeholder, n.autocomplete, n.getAttribute('aria-label'), label(n.labels?.[0])]
+            [
+              n.name,
+              n.id,
+              n.placeholder,
+              autocompleteHint(n),
+              n.getAttribute('aria-label'),
+              label(n.labels?.[0]),
+            ]
               .join(' ')
               .replace(/[-_]/g, '')
           )
@@ -375,7 +425,7 @@
     });
   }
   const address =
-    /^(现居城市|现居地|现居住地|居住城市|当前所在城市|户籍|户籍地|户籍所在地|户口所在地|籍贯|祖籍|期望城市|期望工作城市|期望工作地点|意向城市)$/;
+    /^(现居城市|现居地|现居住地|居住城市|当前所在城市|户籍|户籍地|户籍所在地|户口所在地|户口登记地|户籍地址|籍贯|祖籍|原籍|出生地|生源地|期望城市|期望工作城市|期望工作地点|意向城市)$/;
   function regionInfo(e) {
     let box = e.parentElement;
     for (let depth = 0; depth < 9 && box && box !== document.body; depth++, box = box.parentElement) {
@@ -481,8 +531,27 @@
           ? all.filter((n) => n.type === 'radio' && n.name === e.name && n.form === e.form)
           : [e];
       nodes.forEach((n) => seen.add(n));
-      const region = regionInfo(e);
       const labels = names(e, radio);
+      if (
+        e.type === 'file' ||
+        e.type === 'password' ||
+        e.closest(
+          '[role=listbox],.ant-select-dropdown,.el-picker-panel,.ant-picker-dropdown,.ant-calendar,.el-select-dropdown'
+        ) ||
+        (e.type === 'checkbox' && /同意|更新在线简历|协议|隐私|条款/.test(labels.join(' '))) ||
+        (/^(推荐码|邀请码|内推码|手机区号|国际区号|国家区号|电话区号|countrycode|dialcode)$/.test(
+          norm(labels[0])
+        ) &&
+          !e.required &&
+          !entries.some(
+            (x) => x.value && x.k === 'custom' && x.names.some((n) => norm(n) === norm(labels[0]))
+          )) ||
+        (/^\+\d{1,4}$/.test((e.placeholder || e.value || widgets.selection(e) || '').trim()) &&
+          e.type !== 'tel') ||
+        /验证码|校验码|短信码|密码|one-time-code|captcha/i.test(labels.join(' '))
+      )
+        continue;
+      const region = regionInfo(e);
       if (region) labels.unshift(region.name);
       const ctx = sectionOf(e, groups);
       const match = findEntry(labels, ctx, entries, e);
@@ -507,6 +576,8 @@
             'gender',
             'city',
             'location',
+            'birthPlace',
+            'sourceCity',
             'origin',
             'hukou',
             'school',

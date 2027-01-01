@@ -218,6 +218,8 @@ function render() {
       'marital',
       'politics',
       'origin',
+      'birthPlace',
+      'sourceCity',
       'hukou',
       'address',
       'height',
