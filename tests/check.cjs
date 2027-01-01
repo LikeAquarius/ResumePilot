@@ -324,8 +324,8 @@ async function run() {
     );
     await page.click('#fill');
     await target.waitForFunction(() => document.querySelector('#origin').value === '示例籍贯');
-    assert.equal(await value('#politics'), '示例面貌');
     await page.waitForFunction(() => !document.querySelector('#fill').disabled);
+    assert.equal(await value('#politics'), '示例面貌');
     await page.evaluate(async () => {
       const { resume } = await chrome.storage.local.get('resume');
       Object.assign(resume.base, { idType: '护照', idNumber: 'FAKE-PASS' });

@@ -157,11 +157,57 @@
     );
     return opened.length === 1 ? opened[0] : null;
   }
-  function click(node) {
-    if (!safe(node)) return;
+  let pending;
+  function verify(key, kind) {
+    if (!pending || key !== task?.key || kind !== pending.kind || document.hidden) return;
+    const { node, valid, text } = pending;
+    if (!safe(node) || !valid()) return;
+    if (kind === 'type') {
+      if (
+        document.activeElement !== node ||
+        node.value ||
+        node.readOnly ||
+        !['text', 'search'].includes(node.type)
+      )
+        return;
+      return { text };
+    }
+    const box = node.getBoundingClientRect();
+    const x = Math.floor((Math.max(0, box.left) + Math.min(innerWidth, box.right)) / 2);
+    const y = Math.floor((Math.max(0, box.top) + Math.min(innerHeight, box.bottom)) / 2);
+    const hit = document.elementFromPoint(x, y);
+    if (
+      !hit ||
+      !node.contains(hit) ||
+      !safe(hit) ||
+      hit.closest(
+        'input[type=file],input[type=image],input[type=reset],button[type=reset],iframe,[contenteditable=true]'
+      )
+    )
+      return;
+    if (hit.closest('button') && !hit.closest('button').contains(node)) return;
+    return { x, y };
+  }
+  async function gesture(kind, node, valid, text) {
+    await check();
+    pending = { kind, node, valid, text };
+    try {
+      if (!verify(task.key, kind) || !(await send(kind))?.ok) throw Error('目标已变化或被遮挡');
+    } finally {
+      pending = null;
+    }
+  }
+  async function click(node, browser, valid) {
+    await check();
+    if (!safe(node) || !valid()) throw Error('控件已变化');
+    if (browser) {
+      node.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+      await sleep(45);
+      return gesture('click', node, valid);
+    }
     for (const type of ['mousedown', 'mouseup'])
       node.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
-    node.click();
+    if (safe(node)) node.click();
   }
   const dayFormat = (s) =>
     s
@@ -169,7 +215,7 @@
       .replace(/月(?=\d)/g, '-')
       .replace(/[月日]/g, '')
       .replace(/-(\d)(?=-|$)/g, '-0$1');
-  async function dateOption(menu, value) {
+  async function dateOption(menu, value, browser, valid) {
     if (!/^\d{4}-\d{2}(-\d{2})?$/.test(value)) return;
     const month = (v) => +v.slice(0, 4) * 12 + Number(v.slice(5, 7));
     let previous;
@@ -225,7 +271,7 @@
         (move.closest('form') && move.tagName === 'BUTTON' && move.type !== 'button')
       )
         break;
-      click(move);
+      await click(move, browser, () => valid() && menu.contains(move));
       await sleep(85);
     }
   }
@@ -245,7 +291,17 @@
     const found = matching(candidates, (o) => o.textContent.trim(), value, key, norm);
     return found.length === 1 ? found[0] : null;
   }
-  async function choose(e, value, key, norm, resolve = () => e) {
+  async function choose(e, value, key, norm, resolve = () => e, browser = false) {
+    await check();
+    if (browser) {
+      const state = await send('prepare');
+      if (state?.unavailable) {
+        stats.failed = true;
+        return false;
+      }
+      await check();
+      if (!state?.attached) return false;
+    }
     const date = ['birth', 'start', 'end', 'graduationDay', 'date'].includes(key);
     const root = host(e) || e;
     const search = ['school', 'major', 'region'].includes(key);
@@ -297,8 +353,10 @@
         root.querySelector(
           '.ant-select-selector,.ant-select-selection,.el-select__wrapper,.rc-select-selector,.arco-select-view,.ivu-select-selection'
         ) || e;
-      e.focus({ preventScroll: true });
-      if (!popup(e, selector, old)) click(trigger);
+      const current = () => resolve() === e && safe(e) && !selection(e);
+      if (!current()) return false;
+      if (!browser) e.focus({ preventScroll: true });
+      if (!popup(e, selector, old)) await click(trigger, browser, current);
       const getMenu = () => popup(e, selector, old) || (moka && key === 'gender' ? genderMenu() : null);
       const find = () => {
         const menu = getMenu(),
@@ -310,7 +368,8 @@
       let option;
       if (date) {
         const calendar = await waitFor(getMenu);
-        if (calendar) option = await dateOption(calendar, value);
+        if (calendar)
+          option = await dateOption(calendar, value, browser, () => current() && getMenu() === calendar);
       } else {
         option = await waitFor(find, search ? 240 : 1200);
         if (!option && search && resolve() === e && !selection(e)) {
@@ -328,8 +387,13 @@
           );
           if (candidates.length === 1) {
             input = candidates[0];
+            await check();
+            if (!current() || input.value || !safe(input)) return false;
             typed = true;
-            type(value);
+            if (browser) {
+              input.focus({ preventScroll: true });
+              await gesture('type', input, current, value);
+            } else type(value);
           }
           option = await waitFor(find, 1500);
         }
@@ -346,7 +410,24 @@
       )
         return false;
       if (typed) input.addEventListener('change', onChange);
-      click(option);
+      const expected = dayFormat(
+        option.dataset.date || option.title || option.getAttribute('aria-label') || option.textContent
+      );
+      await click(
+        option,
+        browser,
+        () =>
+          resolve() === e &&
+          getMenu() === menu &&
+          menu.contains(option) &&
+          (typed ? input.value === value : !selection(e)) &&
+          (date
+            ? expected ===
+              dayFormat(
+                option.dataset.date || option.title || option.getAttribute('aria-label') || option.textContent
+              )
+            : find() === option)
+      );
       chosen = true;
       await sleep(50);
       return !!(await waitFor(() => {
@@ -385,6 +466,7 @@
     }
   }
   globalThis.resumeControls = {
+    verify,
     configure,
     check,
     finish,

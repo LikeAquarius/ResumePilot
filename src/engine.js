@@ -939,7 +939,18 @@
           continue;
         }
         if (r.widget) {
-          let ok = await widgets.choose(e, value, key, norm, resolve).catch(() => false);
+          const attempt = async (node, browser) => {
+            await widgets.check();
+            if (!allowed(r) || inactive(node) || existing(r) || (resolve && resolve() !== node)) return false;
+            try {
+              return await widgets.choose(node, value, key, norm, resolve, browser);
+            } catch (err) {
+              if (err === widgets.stopped) throw err;
+              return false;
+            }
+          };
+          const controlled = options.mode === 'browser' && !item.sensitive;
+          let ok = await attempt(e, controlled);
           if (
             options.retryAuto !== false &&
             !ok &&
@@ -949,11 +960,11 @@
             allowed(r) &&
             !inactive(e) &&
             (!resolve || resolve() === e) &&
-            !['date', 'birth', 'graduationDay', 'start', 'end'].includes(key)
+            (!dateField || options.mode === 'hybrid')
           ) {
             await widgets.check();
             widgets.retry();
-            ok = await widgets.choose(e, value, key, norm, resolve).catch(() => false);
+            ok = await attempt(e, options.mode === 'hybrid');
           }
           if (
             options.retryAuto !== false &&
@@ -965,7 +976,7 @@
           ) {
             await widgets.check();
             widgets.retry();
-            ok = await widgets.choose(r.e, value, key, norm, resolve).catch(() => false);
+            ok = await attempt(r.e, controlled || options.mode === 'hybrid');
           }
           if (!ok) {
             row.reason = '未确认选项，请在网页手动选择';
