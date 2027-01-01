@@ -253,7 +253,8 @@ async function run() {
       assert(!(await page.inputValue('#rawText')).includes('13900000000'));
       assert.match(await page.innerText('#importNotice'), /项目数量/);
       const privacy = page.locator('.candidate').filter({ hasText: '隐私' });
-      assert.equal(await privacy.count(), hasBulk ? 4 : 3);
+      assert.equal(await privacy.count(), 1);
+      assert.equal(await privacy.locator('input:checked').count(), 0);
       assert(!(await page.isChecked('#importPhoto')));
       if (hasBulk) {
         const types = page.locator('#mapRows select[aria-label="证件类型"]');
@@ -290,7 +291,8 @@ async function run() {
           const data = await read();
           const ordinary = JSON.stringify(compile(data));
           return (
-            !ordinary.includes(data.base.idNumber) &&
+            ordinary.includes(data.base.idNumber) === (data.base.idType === '护照') &&
+            !JSON.stringify(compile({...data,base:{...data.base,idType:'身份证'}})).includes(data.base.idNumber) &&
             !ordinary.includes(data.photo) &&
             !JSON.stringify(compile(data, true)).includes(data.photo)
           );
@@ -324,8 +326,8 @@ async function run() {
       await page.uncheck('#showReview');
       await page.fill('#pasteText', '证件类型：身份证\n户籍：示例城市');
       await page.click('#parseText');
-      assert.equal(await field('hukou').inputValue(), '');
-      assert.equal(await field('idType').inputValue(), '');
+      assert.equal(await field('hukou').inputValue(), '示例城市');
+      assert.equal(await field('idType').inputValue(), '身份证');
       assert.deepEqual(errors, []);
       console.log('通过：母版列筛选、隐私核对、年月拆分、工作年限待核对和自评版本切换');
     }

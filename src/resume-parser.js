@@ -148,7 +148,14 @@ export function parseResume(input) {
       /^(身份证号码?|证件号码?|身份证件号码?|证件类型|身份证件类型)\s*[:：]\s*([A-Za-z0-9-]{6,24}|身份证|居民身份证|护照)$/
     );
     if (identity && section === 'base') {
-      add('base', identity[1].endsWith('类型') ? 'idType' : 'idNumber', identity[2], line, true);
+      const isType = identity[1].endsWith('类型');
+      add(
+        'base',
+        isType ? 'idType' : 'idNumber',
+        identity[2],
+        line,
+        !isType || !/^(身份证|居民身份证|护照)$/.test(identity[2])
+      );
       continue;
     }
     if (sensitive.test(line)) {

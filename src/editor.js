@@ -206,26 +206,43 @@ function render() {
   const panel = $('panel');
   panel.replaceChildren();
   if (section === 'base') {
-    const personal = ['name', 'gender', 'phone', 'email', 'birth', 'city', 'nationality'];
+    const personal = [
+      'name',
+      'gender',
+      'phone',
+      'email',
+      'birth',
+      'city',
+      'nationality',
+      'ethnicity',
+      'marital',
+      'politics',
+      'origin',
+      'hukou',
+      'address',
+      'height',
+      'weight',
+    ];
+    const documents = ['idType', ...privateKeys];
     const narrative = ['skills', 'intro'];
     for (const [title, fields] of [
       ['个人资料', s.fields.filter(([k]) => personal.includes(k))],
-      ['隐私资料', s.fields.filter(([k]) => privateKeys.has(k))],
+      ['证件信息', s.fields.filter(([k]) => documents.includes(k))],
       [
         '求职偏好与链接',
-        s.fields.filter(([k]) => !personal.includes(k) && !privateKeys.has(k) && !narrative.includes(k)),
+        s.fields.filter(([k]) => !personal.includes(k) && !documents.includes(k) && !narrative.includes(k)),
       ],
       ['技能与简介', s.fields.filter(([k]) => narrative.includes(k))],
     ]) {
       const card = el('section', 'card');
       card.append(el('h2', 'subhead', title));
       if (title === '个人资料') card.append(portrait());
-      if (title === '隐私资料')
+      if (title === '证件信息')
         card.append(
           el(
             'p',
             'privacy-note',
-            '仅在勾选「本次包含隐私资料」后填入可信网页。证件号码点击可查看。本机存储未额外加密。'
+            '证件类型可直接填入。身份证号、类型不明确或疑似身份证的号码需单次勾选。护照等已明确类型的其他号码随普通资料填入。号码点击可查看，本机存储未额外加密。'
           )
         );
       card.append(inputs(data.base, fields));

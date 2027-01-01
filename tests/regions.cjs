@@ -22,8 +22,38 @@ async function run() {
     for (const file of ['controls', 'engine'])
       await p.addScriptTag({ path: path.join(dir, 'src/' + file + '.js') });
     const resume = blank();
+    const ordinary = {
+      ethnicity: '民族甲',
+      marital: '未婚',
+      politics: '群众',
+      origin: '广东省深圳市',
+      hukou: '测试地',
+      address: '测试路',
+      height: '160',
+      weight: '60',
+      idType: '身份证',
+    };
+    Object.assign(resume.base, ordinary, { idNumber: 'TEST-ID-123' });
+    for (const [key, value] of Object.entries(ordinary)) {
+      const item = compile(resume).entries.find((x) => x.key === key && x.k === 'base');
+      assert.equal(item.value, value);
+      assert.equal(item.sensitive, false);
+    }
+    for (const [idType, idNumber] of [
+      ['身份证', 'TEST-ID-123'],
+      ['', 'TEST-ID-123'],
+      ['其他', 'TEST-ID-123'],
+      ['护照', '00000000000000000X'],
+      ['护照', '000000000000000'],
+    ]) {
+      Object.assign(resume.base, { idType, idNumber });
+      assert(!JSON.stringify(compile(resume)).includes(idNumber));
+      assert.equal(compile(resume, true).entries.find((x) => x.key === 'idNumber').value, idNumber);
+      assert(!JSON.stringify(compile(resume)).includes(idNumber));
+    }
+    resume.base = {};
     resume.base.origin = '广东省深圳市';
-    const scan = (allow = true) =>
+    const scan = (allow = false) =>
       p.evaluate((d) => globalThis.resumePilot('scan', d), compile(resume, allow));
     const diag = () => p.evaluate((d) => globalThis.resumePilot('diagnose', d), compile(blank()));
     const province =
@@ -48,7 +78,7 @@ async function run() {
         },
         { city, delay }
       );
-      assert.match((await scan(false)).rows[0].reason, /隐私/);
+      assert.equal((await diag()).fields[0].private, false);
       assert.equal(await p.inputValue('#province'), '');
       await check();
       const status = () => p.evaluate(() => globalThis.resumePilot('status'));
@@ -100,7 +130,7 @@ async function run() {
     );
     await scan();
     assert.deepEqual(await p.locator('#city').evaluateAll((nodes) => nodes.map((n) => n.value)), ['', '']);
-    console.log('通过：即时和延迟替换、整行重绘、重复地区防误填、已有省份、默认隐私保护');
+    console.log('通过：即时和延迟替换、整行重绘、重复地区防误填、已有省份、籍贯免勾选');
     const combo = (id) =>
       '<div class="ant-select"><div role="combobox" class="ant-select-selection" aria-controls="' +
       id +
