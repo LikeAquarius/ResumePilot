@@ -145,7 +145,178 @@ async function dictionary() {
   search.oninput();
   return view;
 }
-const pages = { rules: dictionary };
+import { encode, decode, download } from './backup.js';
+async function profiles() {
+  const lib = await db.library(),
+    name = input('输入新简历名称'),
+    list = box('list');
+  async function change(action, id, params) {
+    await db.editLibrary(action, id, params);
+    await render();
+    note('简历库已更新。当前简历用于填充，默认简历会在下次启动浏览器时选中。');
+  }
+  const view = box(
+    '',
+    heading('我的简历', '个人资料、证件与教育经历默认共享。求职意向、项目、实习、照片和自我评价各自独立。'),
+    box(
+      'card',
+      box(
+        'tools',
+        el('h2', '', '简历库 · ' + lib.items.length),
+        box(
+          'inline',
+          name,
+          button('新建简历', () => change('new', lib.active, { title: name.value }), 'primary')
+        )
+      ),
+      list
+    )
+  );
+  for (const item of lib.items) {
+    const id = item.id,
+      info = desc(
+        item.title,
+        [
+          id === lib.preferred ? '★ 默认' : '',
+          item.own.length ? '独立字段 ' + item.own.length + ' 项' : '使用公共资料',
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      );
+    const settings = el('details'),
+      summary = el('summary', '', '设置独立字段'),
+      checks = box('inline');
+    const toggles = db.sharedFields.map(([key, title]) => {
+      const i = input('', 'checkbox');
+      i.checked = item.own.includes(key);
+      const l = label(title, i);
+      l.className = 'check';
+      checks.append(l);
+      return [key, i];
+    });
+    settings.append(
+      summary,
+      el('p', '', '勾选后单独维护，取消勾选会恢复公共值。'),
+      checks,
+      button('保存共享设置', async () => {
+        if (await ask('更新共享设置？', '取消独立的字段将被公共值替换，操作前保留快照。', '确认更新'))
+          await change('override', id, { own: toggles.filter(([, i]) => i.checked).map(([k]) => k) });
+      })
+    );
+    const row = box(
+      'entry',
+      info,
+      id === lib.active ? pill('使用中') : button('切换', () => change('switch', id)),
+      button('编辑', async () => {
+        if (id !== lib.active) await db.editLibrary('switch', id);
+        location.href = 'editor.html';
+      }),
+      button('复制', async () => {
+        const title = prompt('新简历名称', item.title + ' 副本');
+        if (title) await change('copy', id, { title });
+      }),
+      button('重命名', async () => {
+        const title = prompt('修改名称', item.title);
+        if (title && title !== item.title) await change('rename', id, { title });
+      })
+    );
+    if (id !== lib.preferred) row.append(button('设为默认', () => change('default', id)));
+    if (lib.items.length > 1)
+      row.append(
+        button('删除', async () => {
+          if (await ask('删除这份简历？', item.title + '。删除前保留上一个快照。', '删除'))
+            await change('remove', id);
+        })
+      );
+    row.append(settings);
+    list.append(row);
+  }
+  return view;
+}
+async function backups() {
+  const password = input('至少 8 位，留空为明文', 'password'),
+    picker = input('', 'file');
+  password.autocomplete = 'new-password';
+  picker.accept = '.json';
+  const { snapshot, migrationBackup } = await chrome.storage.local.get(['snapshot', 'migrationBackup']);
+  async function restore(data) {
+    if (
+      await ask(
+        '恢复本机数据？',
+        '将替换当前简历库、词库和投递记录，操作前保留一个本地快照。请先保存并关闭其他编辑页。',
+        '恢复'
+      )
+    ) {
+      await db.restoreBackup(data);
+      await render();
+      note('恢复完成。请重新打开已打开的编辑页。');
+    }
+  }
+  const view = box(
+    '',
+    heading('备份与恢复', '包含简历、照片、字段规则和投递记录。备份文件只保存在你选择的位置。'),
+    box(
+      'card',
+      el('h2', '', '本地文件'),
+      el('p', '', '建议设置密码。明文文件含个人信息，密码遗失无法恢复加密备份。'),
+      box(
+        'inline',
+        label('备份或恢复密码', password),
+        button(
+          '导出备份',
+          async () => {
+            if (
+              !password.value &&
+              !(await ask('导出明文备份？', '文件中可能包含完整证件号码、照片和地址。', '导出明文'))
+            )
+              return;
+            download(
+              'ResumePilot-' + new Date().toISOString().slice(0, 10) + '.json',
+              await encode(await db.archive(), password.value)
+            );
+            password.value = '';
+          },
+          'primary'
+        )
+      ),
+      box(
+        'inline',
+        label('选择备份文件', picker),
+        button('恢复文件', async () => {
+          if (!picker.files[0]) throw Error('请先选择文件');
+          await restore(await decode(picker.files[0], password.value));
+        })
+      )
+    )
+  );
+  const history = box(
+    'card',
+    el('h2', '', '自动快照'),
+    el('p', '', '删除简历、恢复备份或更改共享范围前保留最近一次快照。导入前的草稿可在编辑页恢复。')
+  );
+  if (snapshot)
+    history.append(
+      box(
+        'entry',
+        desc('上次变更前', new Date(snapshot.time).toLocaleString()),
+        button('恢复快照', () => restore(snapshot))
+      )
+    );
+  if (migrationBackup)
+    history.append(
+      box(
+        'entry',
+        desc('升级前的简历', '仅恢复为一份新副本，不修改原有简历'),
+        button('找回副本', async () => {
+          await db.recoverLegacy();
+          location.hash = 'profiles';
+        })
+      )
+    );
+  view.append(history);
+  return view;
+}
+const pages = { rules: dictionary, profiles, backups };
 let epoch = 0;
 async function render() {
   const now = ++epoch,

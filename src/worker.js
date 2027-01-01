@@ -1,3 +1,8 @@
+import { library, editLibrary } from './workspace.js';
+chrome.runtime.onStartup.addListener(async () => {
+  const lib = await library();
+  if (lib.active !== lib.preferred) await editLibrary('switch', lib.preferred);
+});
 async function syncMode() {
   const { pinned } = await chrome.storage.local.get('pinned');
   await chrome.action.setPopup({ popup: pinned && chrome.sidePanel?.open ? '' : 'popup.html' });

@@ -2,7 +2,10 @@ import { keys, schema, read, blank, privateKeys, conflictingPeriod } from './dat
 import { $, el, icon, ask, documentTypeSelect } from './ui.js';
 import { setupImport } from './import-ui.js';
 
-let saved = await read(),
+import { library, active, saveEditor, serial } from './workspace.js';
+const opened = active(await library());
+$('currentProfile').textContent = opened.title;
+let saved = opened.data,
   data = structuredClone(saved),
   section = 'base',
   dirty = false;
@@ -37,9 +40,10 @@ restore.onclick = async () => {
     !(await ask('载入上次导入前的简历？', '这会替换当前草稿。核对后保存才会生效，也可取消修改。', '载入草稿'))
   )
     return;
-  const backup = (await chrome.storage.local.get(backupKey))[backupKey];
-  if (!backup) return status('找不到恢复记录', true);
-  data = { ...blank(), ...backup };
+  const backup = active(await library());
+  if (backup.id !== opened.id) return status('当前简历已切换，请刷新。', true);
+  if (!backup.before) return status('找不到恢复记录', true);
+  data = { ...blank(), ...backup.before };
   section = 'base';
   importPending = true;
   changed();
@@ -328,6 +332,7 @@ function addRecord() {
 $('add').onclick = addRecord;
 $('reset').onclick = async () => {
   if (!(await ask('放弃未保存的修改？', '所有分类将恢复为上次保存的内容。', '放弃修改'))) return;
+  if (active(await library()).id !== opened.id) return location.reload();
   saved = await read();
   data = structuredClone(saved);
   importPending = false;
@@ -344,7 +349,9 @@ $('save').onclick = async () => {
       target.querySelector(!data.custom[invalid].name?.trim() ? 'input[data-key]' : 'textarea').focus();
       return status('请补全字段名称和内容', true);
     }
-    const current = await read();
+    const actual = active(await library());
+    if (actual.id !== opened.id) return status('已切换简历。请先切回「' + opened.title + '」再保存。', true);
+    const current = actual.data;
     if (!sameData(current, saved)) {
       if (
         !(await ask(
@@ -360,9 +367,7 @@ $('save').onclick = async () => {
     for (const k of keys.slice(1)) {
       snapshot[k] = snapshot[k].filter((r) => schema[k].fields.some(([key]) => r[key]?.trim()));
     }
-    const patch = { resume: snapshot };
-    if (importPending) patch[backupKey] = current;
-    await chrome.storage.local.set(patch);
+    await serial(() => saveEditor(opened.id, snapshot, current, importPending));
     if (importPending) restore.hidden = false;
     importPending = false;
     saved = snapshot;
@@ -370,7 +375,8 @@ $('save').onclick = async () => {
     data = structuredClone(snapshot);
     clean('已保存到本机');
     render();
-  } catch {
+  } catch (error) {
+    if (error.message === 'conflict') return status('简历已变化，未写入。请重新核对。', true);
     status('保存失败，请检查本地存储空间', true);
   }
 };
@@ -388,3 +394,11 @@ document.addEventListener('keydown', (e) => {
   }
 });
 render();
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || !changes.library) return;
+  const id = changes.library.newValue?.active || 'main';
+  if (id !== opened.id) {
+    if (!dirty && !document.querySelector('dialog[open]')) location.reload();
+    else status('当前草稿尚未保存，请先切回「' + opened.title + '」', true);
+  }
+});

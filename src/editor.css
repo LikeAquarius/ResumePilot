@@ -1,3 +1,15 @@
+#currentProfile {
+  display: block;
+  background: var(--soft);
+  padding: 8px 12px;
+  border-radius: 8px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+#currentProfile::after {
+  content: '  ↗';
+}
 body {
   display: grid;
   grid-template-columns: 234px minmax(0, 1fr);

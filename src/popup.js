@@ -23,6 +23,7 @@ if (demo) {
   $('badge').textContent = '虚构资料';
 }
 const panel = document.body.classList.contains('panel');
+let selectedProfile;
 let items,
   tabId,
   hasPrivate,
@@ -80,7 +81,28 @@ if (!demo) {
   };
 }
 async function refresh() {
-  const resume = demo ? profile : await read();
+  const lib = demo ? null : await workspace.library();
+  if (lib) {
+    selectedProfile = workspace.active(lib);
+    const picker = $('profilePicker');
+    picker.replaceChildren(
+      ...lib.items.map(
+        (item) =>
+          new Option(
+            (item.id === lib.preferred ? '★ ' : '') + item.title,
+            item.id,
+            false,
+            item.id === lib.active
+          )
+      )
+    );
+    picker.onchange = safe(async () => {
+      resetPage();
+      await workspace.editLibrary('switch', picker.value);
+      await refresh();
+    });
+  }
+  const resume = demo ? profile : selectedProfile.data;
   const { entries } = compile(resume);
   // 证件号码仅通过自动匹配写入，不在任意字段的手动候选中展示。
   items = entries.filter((a) => a.value && a.key !== 'idNumber');
@@ -346,10 +368,11 @@ $('fill').onclick = safe(async () => {
   $('fill').disabled = true;
   try {
     const epoch = generation;
+    const initialId = selectedProfile?.id;
     const once = !demo && hasPrivate && $('includePrivate').checked;
     if (!demo) $('includePrivate').checked = false;
     const resume = await refresh();
-    if (epoch !== generation) return;
+    if (epoch !== generation || initialId !== selectedProfile?.id) return;
     if (!items.length && !hasPrivate) return message('请先打开「管理简历」，填写并保存资料。', true);
     message('正在匹配并核对表单，请保持页面打开…');
     const mappings = demo ? [] : await workspace.getRules();
@@ -373,3 +396,9 @@ if (!demo) {
     /* 受限页面在用户点击时提示。 */
   }
 }
+if (!demo)
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || !changes.library) return;
+    resetPage();
+    refresh().catch(() => message('简历读取失败', true));
+  });

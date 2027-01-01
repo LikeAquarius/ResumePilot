@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ResumePilot_test",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "ResumePilot 测试版。使用独立的测试资料，建议只录入虚构信息。",
   "permissions": [
     "activeTab",
@@ -24,7 +24,8 @@
     "default_path": "panel.html"
   },
   "background": {
-    "service_worker": "src/worker.js"
+    "service_worker": "src/worker.js",
+    "type": "module"
   },
-  "version_name": "1.6.0-dev"
+  "version_name": "1.7.0-dev"
 }

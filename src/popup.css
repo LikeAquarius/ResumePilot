@@ -34,6 +34,18 @@
 .pilot .foot {
   flex-wrap: wrap;
 }
+.switcher {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 8px 0 12px;
+}
+.switcher select {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  padding: 6px;
+}
 .popup {
   width: 380px;
   background: white;

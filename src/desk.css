@@ -1,3 +1,18 @@
+details {
+  flex-basis: 100%;
+}
+summary {
+  cursor: pointer;
+  color: var(--green);
+  font-size: 13px;
+}
+.inline label.check input {
+  min-height: 0;
+  width: 16px;
+}
+details .inline {
+  margin: 12px 0;
+}
 header {
   background: #fff;
   border-bottom: 1px solid var(--line);
