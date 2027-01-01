@@ -164,6 +164,9 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
 chrome.tabs.onActivated.addListener(({ windowId, tabId }) => {
   if (active?.windowId === windowId && active.target.tabId !== tabId) close(active);
 });
+chrome.windows.onFocusChanged.addListener((id) => {
+  if (active && id !== chrome.windows.WINDOW_ID_NONE && id !== active.windowId) close(active);
+});
 chrome.tabs.onUpdated.addListener((id, change) => {
   if (id === active?.target.tabId && (change.status === 'loading' || change.url)) close(active);
 });

@@ -63,7 +63,7 @@ async function main() {
     await job.route('**/*', (r) =>
       r.fulfill({ contentType: 'text/html', body: '<!doctype html><meta charset=utf-8>' })
     );
-    await job.goto('https://one.example.test/apply');
+    await job.goto('https://one.example.test/apply#/form');
     await job.bringToFront();
     await p.goto(base + 'panel.html');
     await p.waitForSelector('#profilePicker option', { state: 'attached' });
@@ -112,6 +112,55 @@ async function main() {
     assert.equal(await job.inputValue('#dob'), '2001-04-18');
     assert.equal(await job.inputValue('#province'), '广东省');
     assert.equal(await job.inputValue('#city'), '深圳市');
+    await fixture(
+      '<div class=form-item><span class=label>现居住地</span><select><option selected>广东省</option></select><input id=searchCity role=combobox aria-controls=cityList></div><div id=cityList role=listbox hidden><div role=option>深圳市</div></div>'
+    );
+    await job.evaluate(() => {
+      const input = document.querySelector('#searchCity'),
+        list = document.querySelector('#cityList');
+      input.oninput = (event) => {
+        if (event.isTrusted && input.value === '深圳市') list.hidden = false;
+      };
+      list.onclick = (event) => {
+        if (!event.isTrusted) return;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        list.hidden = true;
+        input.dataset.selected = 'true';
+      };
+    });
+    await run('browser');
+    assert.equal(await job.getAttribute('#searchCity', 'data-selected'), 'true');
+    console.log('通过：搜索框只对可信输入显示选项，点击后确认选择');
+    await fixture('<button style="position:fixed;inset:0;z-index:80" type="submit">遮挡按钮</button>');
+    await run('browser');
+    assert.equal(await job.inputValue('#g'), '');
+    assert.deepEqual(await job.evaluate(() => window.hits), []);
+    await fixture();
+    await job.evaluate(() => {
+      document.getElementById('g').onclick = () => {
+        window.waiting = true;
+      };
+    });
+    await p.click('#fill');
+    await job.waitForFunction(() => window.waiting);
+    await p.bringToFront();
+    await p.waitForSelector('#fill:enabled');
+    await job.bringToFront();
+    await p.waitForTimeout(1400);
+    assert.equal(await job.inputValue('#mail'), '');
+    assert.equal(
+      await p.evaluate(async () => {
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        const status = await chrome.runtime.sendMessage({
+          channel: 'resume-control',
+          op: 'status',
+          tabId: tab.id,
+        });
+        return status.running;
+      }),
+      false
+    );
+    console.log('通过：遮挡按钮不误点，切换标签停止');
     await fixture();
     await p.selectOption('#mode', 'hybrid');
     await p.click('#fill');
@@ -137,6 +186,11 @@ async function main() {
       '<label>简历上传<input type=file hidden accept=".pdf" id=attachment></label><label>照片<input type=file id=photo></label>'
     );
     await p.click('#attachments summary');
+    await p.setViewportSize({ width: 320, height: 700 });
+    assert.ok(
+      await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      '窄侧栏不应横向溢出'
+    );
     await p.setInputFiles('#pickFile', {
       name: '示例.pdf',
       mimeType: 'application/pdf',

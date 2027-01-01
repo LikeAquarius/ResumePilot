@@ -353,7 +353,8 @@
         root.querySelector(
           '.ant-select-selector,.ant-select-selection,.el-select__wrapper,.rc-select-selector,.arco-select-view,.ivu-select-selection'
         ) || e;
-      const current = () => resolve() === e && safe(e) && !selection(e);
+      const current = () =>
+        resolve() === e && safe(root) && !e.matches(':disabled,[aria-disabled=true]') && !selection(e);
       if (!current()) return false;
       if (!browser) e.focus({ preventScroll: true });
       if (!popup(e, selector, old)) await click(trigger, browser, current);

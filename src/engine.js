@@ -46,7 +46,8 @@
     rows = [],
     changes = [],
     sequence = 0;
-  let lastProfile;
+  let lastProfile,
+    lastLog = '';
   const result = () => ({ rows, token, profileId: lastProfile, undo: changes.length });
   const kind = (e) => e.type;
   const shown = (e) =>
@@ -729,9 +730,11 @@
     widgets.configure(task);
     try {
       lastProfile = profileId;
+      lastLog = '';
       rules = mappings;
       const report = await execute(entries, groups, task || {});
-      return { ...report, log: widgets.log() };
+      lastLog = widgets.log();
+      return { ...report, log: lastLog };
     } finally {
       await widgets.finish();
       rules = [];
@@ -1043,7 +1046,8 @@
     } catch (err) {
       if (err !== widgets.stopped) throw err;
       stopped = true;
-      for (const { row } of fields) if (row.state === 'skip' && !row.reason) row.reason = '任务停止';
+      for (const { row } of fields.slice(Math.max(0, step - 1)))
+        if (row.state === 'skip') row.reason = '任务停止，未完成';
     }
     rows.push(...missing);
     if (verified.length || chosen.length)
@@ -1285,6 +1289,7 @@
     const report = result();
     return {
       ...report,
+      log: lastLog,
       rows: report.rows.map((row) =>
         row.learn && changes.some((c) => c.edited && c.r.id === row.id)
           ? { ...row, reason: '你已修改，可用「替换」修正对应关系', state: 'kept', manual: true }
