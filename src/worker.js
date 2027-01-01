@@ -1,3 +1,4 @@
+import './driver.js';
 import { library, editLibrary } from './workspace.js';
 chrome.runtime.onStartup.addListener(async () => {
   const lib = await library();

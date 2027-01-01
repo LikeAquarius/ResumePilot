@@ -49,7 +49,13 @@ async function start(dir) {
 }
 async function run() {
   console.log('测试目标', variant);
-  assert.deepEqual(original.permissions, ['activeTab', 'scripting', 'storage', 'sidePanel']);
+  assert.deepEqual(original.permissions, [
+    'activeTab',
+    'scripting',
+    'storage',
+    'sidePanel',
+    ...(variant === 'ResumePilot_test' ? ['debugger'] : []),
+  ]);
   assert(!original.host_permissions);
   let { page, base } = await start(root);
   await page.goto(base + 'popup.html');

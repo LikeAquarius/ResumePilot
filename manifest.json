@@ -1,13 +1,14 @@
 {
   "manifest_version": 3,
   "name": "ResumePilot_test",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "ResumePilot 测试版。使用独立的测试资料，建议只录入虚构信息。",
   "permissions": [
     "activeTab",
     "scripting",
     "storage",
-    "sidePanel"
+    "sidePanel",
+    "debugger"
   ],
   "icons": {
     "16": "tools/test-icons/16.png",
@@ -27,5 +28,5 @@
     "service_worker": "src/worker.js",
     "type": "module"
   },
-  "version_name": "1.8.0-dev"
+  "version_name": "1.9.0-dev"
 }
